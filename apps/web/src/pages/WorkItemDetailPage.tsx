@@ -17,6 +17,7 @@ import {
   projectsApi,
   releasesApi,
   requirementsApi,
+  testDesignApi,
   workItemsApi,
 } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
@@ -339,6 +340,7 @@ function WorkItemEditor({
       </section>
 
       <ImplementsSection item={item} editable={editable} />
+      <TestCasesSection item={item} editable={editable} />
 
       <DevelopmentSection item={item} editable={editable} />
 
@@ -463,6 +465,117 @@ function ImplementsSection({
           />
           <Button type="submit" disabled={choice === '' || link.isPending}>
             {t('workItemDetail.linkRequirement')}
+          </Button>
+        </form>
+      )}
+      {error !== null && (
+        <p className="ui-field__error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Test cases linked directly to the work item; they count for its risk coverage (S7-F9). */
+function TestCasesSection({
+  item,
+  editable,
+}: {
+  item: WorkItemDetailView;
+  editable: boolean;
+}): React.JSX.Element {
+  const queryClient = useQueryClient();
+  const [choice, setChoice] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const linkedCases = useQuery({
+    queryKey: ['work-items', 'test-cases', item.id],
+    queryFn: () => workItemsApi.testCases(item.id),
+  });
+  const candidates = useQuery({
+    queryKey: ['test-cases', item.projectId, 'link-candidates'],
+    queryFn: () => testDesignApi.allCases({ projectId: item.projectId }),
+    enabled: editable,
+  });
+  const refresh = async () => {
+    setError(null);
+    await queryClient.invalidateQueries({ queryKey: ['work-items', 'test-cases', item.id] });
+    await queryClient.invalidateQueries({ queryKey: ['risk'] });
+  };
+  const onError = (cause: unknown) => {
+    setError(cause instanceof ApiError ? cause.message : t('risk.couldNotLink'));
+  };
+  const link = useMutation({
+    mutationFn: (testCaseId: string) => workItemsApi.linkTestCase(item.id, testCaseId),
+    onSuccess: async () => {
+      setChoice('');
+      await refresh();
+    },
+    onError,
+  });
+  const unlink = useMutation({
+    mutationFn: (testCaseId: string) => workItemsApi.unlinkTestCase(item.id, testCaseId),
+    onSuccess: refresh,
+    onError,
+  });
+  const rows = linkedCases.data ?? [];
+  const linked = new Set(rows.map((row) => row.testCaseId));
+  const options = (candidates.data ?? []).filter((testCase) => !linked.has(testCase.id));
+
+  return (
+    <section className="card" aria-labelledby="work-item-test-cases">
+      <h2 id="work-item-test-cases">{t('risk.linkedTestCases')}</h2>
+      {rows.length === 0 ? (
+        <p className="muted">{t('risk.noLinkedTestCases')}</p>
+      ) : (
+        <ul className="link-list">
+          {rows.map((row) => (
+            <li key={row.linkId}>
+              <Link to={`/test-cases/${row.testCaseId}`}>
+                <Badge tone="info">{row.key}</Badge> {row.title}
+              </Link>{' '}
+              {editable && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t('risk.unlinkTestCaseLabel', { key: row.key })}
+                  onClick={() => {
+                    unlink.mutate(row.testCaseId);
+                  }}
+                >
+                  {t('risk.unlinkTestCase')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && (
+        <form
+          className="inline-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (choice !== '') {
+              link.mutate(choice);
+            }
+          }}
+        >
+          <SelectField
+            label={t('risk.linkTestCase')}
+            value={choice}
+            options={[
+              { value: '', label: t('risk.chooseTestCase') },
+              ...options.map((testCase) => ({
+                value: testCase.id,
+                label: `${testCase.key} · ${testCase.title}`,
+              })),
+            ]}
+            onChange={(event) => {
+              setChoice(event.target.value);
+            }}
+          />
+          <Button type="submit" disabled={choice === '' || link.isPending}>
+            {t('risk.linkTestCase')}
           </Button>
         </form>
       )}

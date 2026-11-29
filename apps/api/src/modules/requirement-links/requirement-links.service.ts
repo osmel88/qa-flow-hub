@@ -3,6 +3,8 @@ import { AuditAction, Requirement } from '@prisma/client';
 import {
   ImplementationState,
   LinkedRequirementView,
+  LinkedTestCaseView,
+  WorkItemTestCaseLinkResult,
   LinkedWorkItemView,
   RequirementImplementation,
   RequirementLinkResult,
@@ -110,6 +112,90 @@ export class RequirementLinksService {
         );
       }
     });
+  }
+
+  /** Links a test case straight to a work item (same project, both live); idempotent. */
+  async linkTestCase(
+    workItemId: string,
+    testCaseId: string,
+    userId: string,
+  ): Promise<WorkItemTestCaseLinkResult> {
+    return this.prisma.runInTransaction(async (tx) => {
+      const workItem = await this.links.lockWorkItem(workItemId, tx);
+      if (workItem === null) {
+        throw new NotFoundError('Work item');
+      }
+      await this.access.assertRouteAccess(workItem.projectId, 'Work item');
+      const testCase = await this.links.lockTestCase(testCaseId, tx);
+      if (testCase === null || testCase.projectId !== workItem.projectId) {
+        throw new NotFoundError('Test case');
+      }
+      const created = await this.links.insertTestCase(
+        {
+          projectId: workItem.projectId,
+          workItemId: workItem.id,
+          testCaseId: testCase.id,
+          createdById: userId,
+        },
+        tx,
+      );
+      if (created) {
+        const row = await this.links.findTestCaseLink(workItem.id, testCase.id, tx);
+        await this.audit.record(
+          {
+            action: AuditAction.create,
+            entityType: 'WorkItemTestCase',
+            entityId: row?.id ?? `${workItem.id}:${testCase.id}`,
+            summary: `Linked test case ${testCase.key} to ${workItem.key}`,
+            changes: { workItemId: workItem.id, testCaseId: testCase.id },
+          },
+          tx,
+        );
+      }
+      return { created, workItemId: workItem.id, testCaseId: testCase.id };
+    });
+  }
+
+  /** Removing a link that is not there succeeds and records nothing. */
+  async unlinkTestCase(workItemId: string, testCaseId: string): Promise<void> {
+    await this.prisma.runInTransaction(async (tx) => {
+      const workItem = await this.links.lockWorkItem(workItemId, tx);
+      if (workItem === null) {
+        throw new NotFoundError('Work item');
+      }
+      await this.access.assertRouteAccess(workItem.projectId, 'Work item');
+      const removed = await this.links.removeTestCase(workItem.id, testCaseId, tx);
+      if (removed !== null) {
+        await this.audit.record(
+          {
+            action: AuditAction.delete,
+            entityType: 'WorkItemTestCase',
+            entityId: removed,
+            summary: `Unlinked a test case from ${workItem.key}`,
+            changes: { workItemId: workItem.id, testCaseId },
+          },
+          tx,
+        );
+      }
+    });
+  }
+
+  async testCasesOf(workItemId: string): Promise<LinkedTestCaseView[]> {
+    const workItem = await this.prisma.runInTransaction((tx) =>
+      this.links.lockWorkItem(workItemId, tx),
+    );
+    if (workItem === null) {
+      throw new NotFoundError('Work item');
+    }
+    await this.access.assertRouteAccess(workItem.projectId, 'Work item');
+    return (await this.links.testCasesOf(workItem.id)).map((row) => ({
+      linkId: row.id,
+      testCaseId: row.testCase.id,
+      key: row.testCase.key,
+      title: row.testCase.title,
+      priority: row.testCase.priority,
+      linkedAt: row.createdAt.toISOString(),
+    }));
   }
 
   async forRequirement(requirementId: string): Promise<RequirementWorkItemsView> {

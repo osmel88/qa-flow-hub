@@ -86,3 +86,22 @@ export function computeImplementation(
     progress: countable === 0 ? null : Math.round((done / countable) * 1000) / 10,
   };
 }
+
+/** A test case linked directly to a work item (S7-F9 debt fix). */
+export const linkTestCaseSchema = z.object({ testCaseId: idSchema });
+export type LinkTestCaseInput = z.infer<typeof linkTestCaseSchema>;
+
+export interface LinkedTestCaseView {
+  linkId: string;
+  testCaseId: string;
+  key: string;
+  title: string;
+  priority: string;
+  linkedAt: string;
+}
+
+export interface WorkItemTestCaseLinkResult {
+  created: boolean;
+  workItemId: string;
+  testCaseId: string;
+}

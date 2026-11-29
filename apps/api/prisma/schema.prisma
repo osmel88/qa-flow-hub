@@ -347,6 +347,8 @@ model User {
   ownedExploratorySessions ExploratorySession[] @relation("ExploratorySessionOwner")
   flakyMarks               TestCaseFlakyMark[]  @relation("TestCaseFlakyMarkAuthor")
   riskAssessments          RiskAssessment[]     @relation("RiskAssessmentAuthor")
+  riskSettings             RiskSetting[]        @relation("RiskSettingAuthor")
+  workItemTestCases        WorkItemTestCase[]   @relation("WorkItemTestCaseAuthor")
 
   @@index([deletedAt])
   @@map("users")
@@ -516,6 +518,9 @@ model Organization {
   exploratorySessions ExploratorySession[]
   flakyMarks          TestCaseFlakyMark[]
   riskAssessments     RiskAssessment[]
+  riskSettings        RiskSetting[]
+  riskSnapshots       RiskSnapshot[]
+  workItemTestCases   WorkItemTestCase[]
 
   @@index([deletedAt])
   @@map("organizations")
@@ -641,6 +646,8 @@ model Project {
   exploratorySessions ExploratorySession[]
   flakyMarks          TestCaseFlakyMark[]
   riskAssessments     RiskAssessment[]
+  riskSettings        RiskSetting?
+  riskSnapshots       RiskSnapshot[]
 
   @@unique([organizationId, key])
   @@index([organizationId, status])
@@ -862,6 +869,8 @@ model TestCase {
   versions TestCaseVersion[]
 
   flakyMarks TestCaseFlakyMark[]
+
+  workItemLinks WorkItemTestCase[]
 
   @@unique([id, projectId])
   @@unique([organizationId, projectId, key])
@@ -1730,6 +1739,7 @@ model WorkItem {
 
   requirementLinks RequirementWorkItemLink[]
   developmentLinks WorkItemDevelopmentLink[]
+  testCaseLinks    WorkItemTestCase[]
   codeReviewLinks  CodeReviewWorkItem[]
 
   /// Optimistic concurrency: bumped by every update.
@@ -2564,4 +2574,64 @@ model RiskAssessment {
   @@unique([projectId, entityType, entityId])
   @@index([organizationId, projectId])
   @@map("risk_assessments")
+}
+
+/// Per-project risk configuration (S7-F9 debt fix); no row means the defaults.
+model RiskSetting {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String   @unique
+  /// Validated by `riskConfigSchema` (weights, thresholds, windows, default probability).
+  config         Json
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  updatedBy    User?        @relation("RiskSettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@map("risk_settings")
+}
+
+/// Change-point risk history: written only when an item's score or level changes.
+model RiskSnapshot {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String
+  entityType     String
+  entityId       String
+  score          Int      @db.SmallInt
+  computedLevel  String
+  level          String
+  recordedAt     DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, entityType, entityId, recordedAt])
+  @@index([organizationId, projectId, recordedAt])
+  @@map("risk_snapshots")
+}
+
+/// A test case linked directly to a work item (besides those inherited from requirements).
+model WorkItemTestCase {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String
+  workItemId     String
+  testCaseId     String
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workItem     WorkItem     @relation(fields: [workItemId, projectId], references: [id, projectId], onDelete: Cascade)
+  testCase     TestCase     @relation(fields: [testCaseId, projectId], references: [id, projectId], onDelete: Cascade)
+  createdBy    User?        @relation("WorkItemTestCaseAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([workItemId, testCaseId])
+  @@index([organizationId, projectId])
+  @@index([testCaseId])
+  @@map("work_item_test_cases")
 }

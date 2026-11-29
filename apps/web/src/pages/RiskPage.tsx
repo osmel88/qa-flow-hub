@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { riskApi } from '../api/endpoints';
 import { PageHeader } from '../components/PageHeader';
-import { RiskBadge, riskEntityPath, riskLevelLabel } from '../components/Risk';
+import { RiskBadge, RiskSettingsCard, riskEntityPath, riskLevelLabel } from '../components/Risk';
 import { useProject } from '../project/project-context';
 import { NoProject } from './NoProject';
 import { t } from '../i18n/i18n';
@@ -168,6 +168,7 @@ export function RiskPage(): React.JSX.Element {
           </table>
         </DataState>
       </section>
+      <RiskSettingsCard projectId={activeProjectId} />
     </>
   );
 }

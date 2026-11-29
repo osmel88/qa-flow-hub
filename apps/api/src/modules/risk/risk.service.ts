@@ -1,22 +1,30 @@
 import { Injectable } from '@nestjs/common';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
 import {
+  DEFAULT_RISK_CONFIG,
   ListRiskQuery,
   Paginated,
-  RISK_DEFECT_HISTORY_DAYS,
   RISK_ENTITY_TYPES,
   RISK_LEVELS,
   ReadinessFacts,
   ReadinessLink,
   RiskEntityRef,
+  RiskChangeSource,
+  RiskConfig,
   RiskEntityType,
+  RiskHistoryView,
   RiskLevel,
+  RiskSettingsView,
   RiskSummaryView,
+  RiskTrendPoint,
+  RiskTrendView,
   RiskView,
   ScopeRiskCase,
   ScopeRiskView,
   UpdateRiskAssessmentInput,
+  UpdateRiskConfigInput,
   buildPaginationMeta,
+  riskConfigSchema,
   computeRisk,
   isHighRisk,
 } from '@qa-flow-hub/shared';
@@ -56,7 +64,23 @@ export interface ProjectRisk {
   views: RiskView[];
   byKey: Map<string, RiskView>;
   cases: Map<string, CaseFacts>;
+  casesOfRequirement: Map<string, Set<string>>;
+  requirementsOfWorkItem: Map<string, Set<string>>;
 }
+
+/**
+ * Fields whose change is a significant (content) change. Status, priority,
+ * assignee, rank, sprint, release, parent, labels and tags are administrative.
+ */
+export const REQUIREMENT_CONTENT_FIELDS = ['title', 'description', 'acceptanceCriteria', 'type'];
+export const WORK_ITEM_CONTENT_FIELDS = ['title', 'description', 'type', 'estimate'];
+
+interface Change {
+  at: Date;
+  source: RiskChangeSource;
+}
+const later = (current: Change | undefined, next: Change): Change =>
+  current === undefined || next.at > current.at ? next : current;
 
 const viewKey = (type: RiskEntityType, id: string) => `${type}:${id}`;
 const ref = (view: RiskView): RiskEntityRef => view.entity;
@@ -205,12 +229,14 @@ export class RiskService {
 
   async planRisk(id: string): Promise<ScopeRiskView> {
     const progress = await this.plans.progress(id);
-    return this.scopeRisk({ type: 'test_plan', ...progress.plan }, progress.cases);
+    const releaseId = await this.risk.scopeRelease('test_plan', id);
+    return this.scopeRisk({ type: 'test_plan', ...progress.plan }, progress.cases, releaseId);
   }
 
   async cycleRisk(id: string): Promise<ScopeRiskView> {
     const progress = await this.cycles.progress(id);
-    return this.scopeRisk({ type: 'test_cycle', ...progress.cycle }, progress.cases);
+    const releaseId = await this.risk.scopeRelease('test_cycle', id);
+    return this.scopeRisk({ type: 'test_cycle', ...progress.cycle }, progress.cases, releaseId);
   }
 
   /**
@@ -276,16 +302,25 @@ export class RiskService {
     )) as [RiskEntityRow[], RiskEntityRow[], RiskEntityRow[]];
     const caseIds = testCases.map((c) => c.id);
     const liveCases = new Set(caseIds);
-    const [reqLinks, wiLinks, defects, results, flakyViews, assessments] = await Promise.all([
-      this.risk.requirementCaseLinks(requirements.map((r) => r.id)),
-      this.risk.requirementWorkItemLinks(projectId),
-      this.risk.defects(projectId),
-      this.risk.executedResults(projectId),
-      this.flaky.views(projectId, caseIds),
-      this.risk.assessments(projectId),
-    ]);
+    const config = await this.configOf(projectId);
+    const [reqLinks, wiLinks, directLinks, defects, results, flakyViews, assessments, changes] =
+      await Promise.all([
+        this.risk.requirementCaseLinks(requirements.map((r) => r.id)),
+        this.risk.requirementWorkItemLinks(projectId),
+        this.risk.workItemCaseLinks(projectId),
+        this.risk.defects(projectId),
+        this.risk.executedResults(projectId),
+        this.flaky.views(projectId, caseIds),
+        this.risk.assessments(projectId),
+        this.contentChanges(
+          projectId,
+          requirements.map((r) => r.id),
+          workItems.map((w) => w.id),
+          new Date(now.getTime() - config.windows.recentChangeDays * DAY_MS),
+        ),
+      ]);
 
-    const historyFrom = now.getTime() - RISK_DEFECT_HISTORY_DAYS * DAY_MS;
+    const historyFrom = now.getTime() - config.windows.defectHistoryDays * DAY_MS;
     const cases = new Map<string, CaseFacts>(
       caseIds.map((id) => [
         id,
@@ -314,10 +349,21 @@ export class RiskService {
       set.add(link.targetId);
       casesOfRequirement.set(link.sourceId, set);
     }
+    // A work item is covered by its own linked cases plus those of the requirements it implements.
     const casesOfWorkItem = new Map<string, Set<string>>();
+    const requirementsOfWorkItem = new Map<string, Set<string>>();
     for (const link of wiLinks) {
       const set = casesOfWorkItem.get(link.workItemId) ?? new Set<string>();
       for (const id of casesOfRequirement.get(link.requirementId) ?? []) set.add(id);
+      casesOfWorkItem.set(link.workItemId, set);
+      const reqs = requirementsOfWorkItem.get(link.workItemId) ?? new Set<string>();
+      reqs.add(link.requirementId);
+      requirementsOfWorkItem.set(link.workItemId, reqs);
+    }
+    for (const link of directLinks) {
+      if (!liveCases.has(link.testCaseId)) continue;
+      const set = casesOfWorkItem.get(link.workItemId) ?? new Set<string>();
+      set.add(link.testCaseId);
       casesOfWorkItem.set(link.workItemId, set);
     }
     const assessmentOf = new Map(
@@ -343,9 +389,11 @@ export class RiskService {
           linkedCases: facts.length,
           latestStatuses: facts.flatMap((f) => (f.latestStatus === null ? [] : [f.latestStatus])),
           flakyStatuses: facts.map((f) => f.flakyStatus),
-          changedAt: row.updatedAt,
+          changedAt: changes.get(viewKey(type, row.id))?.at ?? null,
+          changeSource: changes.get(viewKey(type, row.id))?.source ?? null,
         },
         now,
+        config,
       );
       views.push({
         ...evaluation,
@@ -365,19 +413,227 @@ export class RiskService {
     for (const row of workItems) build('work_item', row, casesOfWorkItem.get(row.id) ?? []);
     for (const row of testCases) build('test_case', row, [row.id]);
 
+    await this.recordSnapshots(projectId, views, now);
     return {
       views,
       byKey: new Map(views.map((view) => [viewKey(view.entity.type, view.entity.id), view])),
       cases,
+      casesOfRequirement,
+      requirementsOfWorkItem,
     };
+  }
+
+  /** The project's risk configuration, or the defaults when none (or an invalid one) is stored. */
+  async configOf(projectId: string): Promise<RiskConfig> {
+    const row = await this.risk.settings(projectId);
+    if (row === null) return DEFAULT_RISK_CONFIG;
+    const parsed = riskConfigSchema.safeParse(row.config);
+    return parsed.success ? parsed.data : DEFAULT_RISK_CONFIG;
+  }
+
+  async settings(projectIdInput: string): Promise<RiskSettingsView> {
+    const projectId = await this.requireProject(projectIdInput);
+    const row = await this.risk.settings(projectId);
+    const parsed = row === null ? null : riskConfigSchema.safeParse(row.config);
+    return {
+      projectId,
+      config: parsed?.success === true ? parsed.data : DEFAULT_RISK_CONFIG,
+      customized: parsed?.success === true,
+      defaults: DEFAULT_RISK_CONFIG,
+      updatedAt: row?.updatedAt.toISOString() ?? null,
+      updatedBy: row?.updatedBy ?? null,
+    };
+  }
+
+  async updateSettings(
+    projectIdInput: string,
+    config: UpdateRiskConfigInput,
+    userId: string,
+  ): Promise<RiskSettingsView> {
+    const projectId = await this.requireProject(projectIdInput);
+    const before = await this.configOf(projectId);
+    await this.prisma.runInTransaction(async (tx) => {
+      await this.risk.upsertSettings(projectId, config, userId, tx);
+      await this.audit.record(
+        {
+          action: AuditAction.update,
+          entityType: 'RiskSetting',
+          entityId: projectId,
+          summary: 'Risk configuration updated',
+          changes: {
+            riskConfig: { before, after: config },
+          } as unknown as Prisma.InputJsonValue,
+        },
+        tx,
+      );
+    });
+    return this.settings(projectId);
+  }
+
+  /** Recorded changes of one item's risk; reads snapshots only (no recompute). */
+  async history(type: RiskEntityType, id: string, days: number): Promise<RiskHistoryView> {
+    const entity = await this.requireEntity(type, id);
+    const since = new Date(Date.now() - days * DAY_MS);
+    const rows = await this.risk.history(entity.projectId, type, id, since);
+    return {
+      entity: { type, id: entity.id, key: entity.key, title: entity.title },
+      points: rows.map((row) => ({
+        recordedAt: row.recordedAt.toISOString(),
+        score: row.score,
+        computedLevel: row.computedLevel as RiskLevel,
+        level: row.level as RiskLevel,
+      })),
+    };
+  }
+
+  /**
+   * Items per level at the end of each day, replaying the change-point
+   * snapshots (no recompute). Days before the first snapshot are omitted.
+   */
+  async trend(projectIdInput: string, days: number, now = new Date()): Promise<RiskTrendView> {
+    const projectId = await this.requireProject(projectIdInput);
+    const rows = await this.risk.snapshots(projectId);
+    const state = new Map<string, RiskLevel>();
+    const points: RiskTrendPoint[] = [];
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    let index = 0;
+    for (let d = days - 1; d >= 0; d -= 1) {
+      const dayEnd = today - d * DAY_MS + DAY_MS;
+      while (index < rows.length && rows[index]!.recordedAt.getTime() < dayEnd) {
+        const row = rows[index]!;
+        state.set(`${row.entityType}:${row.entityId}`, row.level as RiskLevel);
+        index += 1;
+      }
+      if (state.size === 0) continue;
+      const point: RiskTrendPoint = {
+        date: new Date(dayEnd - DAY_MS).toISOString().slice(0, 10),
+        low: 0,
+        medium: 0,
+        high: 0,
+        critical: 0,
+      };
+      for (const level of state.values()) point[level] += 1;
+      points.push(point);
+    }
+    return { projectId, days, points };
+  }
+
+  /** Writes a snapshot for every item whose score or level changed since its last one. */
+  private async recordSnapshots(projectId: string, views: RiskView[], now: Date): Promise<void> {
+    const latest = new Map(
+      (await this.risk.latestSnapshots(projectId)).map((row) => [
+        `${row.entityType}:${row.entityId}`,
+        row,
+      ]),
+    );
+    const changed = views.filter((view) => {
+      const last = latest.get(viewKey(view.entity.type, view.entity.id));
+      return (
+        last === undefined ||
+        last.score !== view.score ||
+        last.level !== view.level ||
+        last.computedLevel !== view.computedLevel
+      );
+    });
+    await this.risk.addSnapshots(
+      projectId,
+      changed.map((view) => ({
+        entityType: view.entity.type,
+        entityId: view.entity.id,
+        score: view.score,
+        level: view.level,
+        computedLevel: view.computedLevel,
+      })),
+      now,
+    );
+  }
+
+  /**
+   * Latest significant change per item inside the window: a later requirement
+   * version that changed content fields, a later test case version, a work
+   * item edit of content fields, or development linked to the work item.
+   * Creation (version 1) and administrative edits do not count.
+   */
+  private async contentChanges(
+    projectId: string,
+    requirementIds: string[],
+    workItemIds: string[],
+    since: Date,
+  ): Promise<Map<string, Change>> {
+    const [reqVersions, caseVersions, edits, development] = await Promise.all([
+      this.risk.requirementVersionsSince(requirementIds, since),
+      this.risk.testCaseVersionsSince(projectId, since),
+      this.risk.workItemEditsSince(workItemIds, since),
+      this.risk.workItemDevelopmentSince(projectId, since),
+    ]);
+    const out = new Map<string, Change>();
+    const put = (key: string, change: Change) => out.set(key, later(out.get(key), change));
+    let previous: (typeof reqVersions)[number] | undefined;
+    for (const version of reqVersions) {
+      if (
+        previous !== undefined &&
+        previous.requirementId === version.requirementId &&
+        version.changedAt >= since &&
+        contentDiffers(previous.snapshot, version.snapshot, REQUIREMENT_CONTENT_FIELDS)
+      ) {
+        put(viewKey('requirement', version.requirementId), {
+          at: version.changedAt,
+          source: 'requirement_version',
+        });
+      }
+      previous = version;
+    }
+    for (const version of caseVersions) {
+      put(viewKey('test_case', version.testCaseId), {
+        at: version.createdAt,
+        source: 'test_case_version',
+      });
+    }
+    for (const edit of edits) {
+      if (edit.entityId === null) continue;
+      const fields = Object.keys((edit.changes ?? {}) as Record<string, unknown>);
+      if (fields.some((field) => WORK_ITEM_CONTENT_FIELDS.includes(field))) {
+        put(viewKey('work_item', edit.entityId), { at: edit.createdAt, source: 'work_item_edit' });
+      }
+    }
+    for (const link of development) {
+      const at = link.artifact.occurredAt ?? link.createdAt;
+      if (at >= since) put(viewKey('work_item', link.workItemId), { at, source: 'development' });
+    }
+    return out;
+  }
+
+  private async requireProject(projectIdInput: string): Promise<string> {
+    const projectId = await this.access.authorizeProjectScope(projectIdInput);
+    if (projectId === null) {
+      throw new NotFoundError('Project');
+    }
+    return projectId;
   }
 
   private async scopeRisk(
     scope: ScopeRiskView['scope'] & { projectId?: string },
     progressCases: Array<{ testCaseId: string; key: string; title: string; status: string }>,
+    releaseId: string | null,
   ): Promise<ScopeRiskView> {
     const projectId = await this.projectOfCases(progressCases.map((c) => c.testCaseId));
     const risk = projectId === null ? null : await this.evaluate(projectId);
+    const scopeCases = new Set(progressCases.map((c) => c.testCaseId));
+    // Requirements of the scope: those its cases verify, plus those implemented
+    // by work items of the plan/cycle release. Never the whole project.
+    const scopeRequirements = new Set<string>();
+    if (risk !== null) {
+      for (const [requirementId, linked] of risk.casesOfRequirement) {
+        if ([...linked].some((id) => scopeCases.has(id))) scopeRequirements.add(requirementId);
+      }
+      if (releaseId !== null && projectId !== null) {
+        for (const workItemId of await this.risk.releaseWorkItemIds(projectId, releaseId)) {
+          for (const id of risk.requirementsOfWorkItem.get(workItemId) ?? []) {
+            scopeRequirements.add(id);
+          }
+        }
+      }
+    }
     const cases: ScopeRiskCase[] = progressCases.map((row) => {
       const view = risk?.byKey.get(viewKey('test_case', row.testCaseId));
       return {
@@ -402,6 +658,7 @@ export class RiskService {
         percent: high.length === 0 ? null : Math.round((executed / high.length) * 1000) / 10,
       },
       unexecutedHighRisk: high.filter((c) => c.status === 'untested'),
+      // High/critical scope requirements with no linked case inside this scope.
       uncoveredHighRiskRequirements:
         risk === null
           ? []
@@ -409,8 +666,11 @@ export class RiskService {
               .filter(
                 (view) =>
                   view.entity.type === 'requirement' &&
-                  view.linkedCases === 0 &&
-                  isHighRisk(view.level),
+                  scopeRequirements.has(view.entity.id) &&
+                  isHighRisk(view.level) &&
+                  ![...(risk.casesOfRequirement.get(view.entity.id) ?? [])].some((id) =>
+                    scopeCases.has(id),
+                  ),
               )
               .map(ref),
       computedAt: new Date().toISOString(),
@@ -441,4 +701,12 @@ function manualInputs(row: AssessmentRow) {
     manualLevel: row.manualLevel,
     rationale: row.rationale,
   };
+}
+
+function contentDiffers(before: Prisma.JsonValue, after: Prisma.JsonValue, fields: string[]) {
+  const a = (before ?? {}) as Record<string, unknown>;
+  const b = (after ?? {}) as Record<string, unknown>;
+  return fields.some(
+    (field) => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null),
+  );
 }

@@ -229,6 +229,12 @@ import type {
   RiskEntityType,
   RiskSummaryView,
   RiskView,
+  RiskHistoryView,
+  RiskSettingsView,
+  RiskTrendView,
+  UpdateRiskConfigInput,
+  LinkedTestCaseView,
+  WorkItemTestCaseLinkResult,
   ScopeRiskView,
   UpdateRiskAssessmentInput,
 } from '@qa-flow-hub/shared';
@@ -796,6 +802,14 @@ export const workItemsApi = {
     }),
   unlinkRequirement: (id: string, requirementId: string) =>
     apiFetch<void>(`/work-items/${id}/requirements/${requirementId}`, { method: 'DELETE' }),
+  testCases: (id: string) => apiFetch<LinkedTestCaseView[]>(`/work-items/${id}/test-cases`),
+  linkTestCase: (id: string, testCaseId: string) =>
+    apiFetch<WorkItemTestCaseLinkResult>(`/work-items/${id}/test-cases`, {
+      method: 'POST',
+      body: { testCaseId },
+    }),
+  unlinkTestCase: (id: string, testCaseId: string) =>
+    apiFetch<void>(`/work-items/${id}/test-cases/${testCaseId}`, { method: 'DELETE' }),
   create: (body: CreateWorkItemInput) =>
     apiFetch<WorkItemView>('/work-items', { method: 'POST', body }),
   update: (id: string, body: UpdateWorkItemInput) =>
@@ -1118,6 +1132,14 @@ export const riskApi = {
     apiFetch<RiskView>(`/risk/${type}/${id}`, { method: 'PUT', body }),
   plan: (id: string) => apiFetch<ScopeRiskView>(`/risk/test-plans/${id}`),
   cycle: (id: string) => apiFetch<ScopeRiskView>(`/risk/test-cycles/${id}`),
+  settings: (projectId: string) =>
+    apiFetch<RiskSettingsView>(`/risk/settings${query({ projectId })}`),
+  updateSettings: (projectId: string, body: UpdateRiskConfigInput) =>
+    apiFetch<RiskSettingsView>(`/risk/settings${query({ projectId })}`, { method: 'PUT', body }),
+  history: (type: RiskEntityType, id: string, days = 90) =>
+    apiFetch<RiskHistoryView>(`/risk/${type}/${id}/history${query({ days })}`),
+  trend: (projectId: string, days = 30) =>
+    apiFetch<RiskTrendView>(`/risk/trend${query({ projectId, days })}`),
 };
 
 export const flakyApi = {

@@ -1,5 +1,6 @@
-import { RISK_LEVELS } from '@qa-flow-hub/shared';
+import { RISK_FACTOR_CODES, RISK_LEVELS } from '@qa-flow-hub/shared';
 import type {
+  RiskConfig,
   RiskEntityRef,
   RiskEntityType,
   RiskFactor,
@@ -8,14 +9,14 @@ import type {
   UpdateRiskAssessmentInput,
 } from '@qa-flow-hub/shared';
 import type { BadgeTone } from '@qa-flow-hub/ui';
-import { Badge, Button, DataState, SelectField, TextAreaField } from '@qa-flow-hub/ui';
+import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { riskApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
-import { t } from '../i18n/i18n';
-import { formatNumber } from '../i18n/format';
+import { t, valueLabel } from '../i18n/i18n';
+import { formatDateTime, formatNumber } from '../i18n/format';
 import type { MessageKey } from '../i18n/messages/en';
 import { useProjectPermissions } from './use-project-permissions';
 
@@ -61,7 +62,7 @@ export function factorDetail(factor: RiskFactor): string {
         ? t('risk.detail.no_open_defects')
         : t('risk.detail.open_defect_severity', {
             count: Number(v['open']),
-            severity: String(v['severity']),
+            severity: valueLabel(String(v['severity'])),
           });
     case 'coverage':
       return Number(v['applies']) === 0
@@ -83,7 +84,13 @@ export function factorDetail(factor: RiskFactor): string {
           : t('risk.detail.stable');
     case 'recent_change':
       return factor.points > 0
-        ? t('risk.detail.changed', { days: Number(v['days']) })
+        ? t('risk.detail.changed', {
+            days: Number(v['days']),
+            source:
+              typeof v['source'] === 'string'
+                ? t(`risk.change.${v['source']}` as MessageKey)
+                : t('risk.change.unknown'),
+          })
         : t('risk.detail.unchanged', { days: Number(v['days']) });
   }
 }
@@ -236,6 +243,7 @@ export function RiskPanel({
               </p>
             )}
             <FactorTable view={risk.data} />
+            <RiskHistory type={type} id={id} />
             {can('risk.manage') && (
               <AssessmentForm
                 key={risk.data.assessment.updatedAt ?? 'new'}
@@ -389,6 +397,7 @@ export function RiskSummaryCard({ projectId }: { projectId: string }): React.JSX
                 ))}
               </tbody>
             </table>
+            <RiskTrend projectId={projectId} />
             <h3>{t('risk.uncoveredHighRisk')}</h3>
             <RefList items={summary.data.uncoveredHighRisk} />
             <h3>{t('risk.unexecutedHighRisk')}</h3>
@@ -400,5 +409,235 @@ export function RiskSummaryCard({ projectId }: { projectId: string }): React.JSX
         )}
       </DataState>
     </section>
+  );
+}
+
+/** Recorded changes of one item's risk (a point is stored only when it changes). */
+function RiskHistory({ type, id }: { type: RiskEntityType; id: string }): React.JSX.Element {
+  const history = useQuery({
+    queryKey: ['risk', type, id, 'history'],
+    queryFn: () => riskApi.history(type, id),
+  });
+  const points = history.data?.points ?? [];
+  return (
+    <>
+      <h3>{t('risk.history')}</h3>
+      {points.length === 0 ? (
+        <p className="muted">{t('risk.historyEmpty')}</p>
+      ) : (
+        <ol className="link-list" aria-label={t('risk.history')}>
+          {points.map((point) => (
+            <li key={point.recordedAt}>
+              {formatDateTime(point.recordedAt)} · <RiskBadge level={point.level} />{' '}
+              {t('risk.historyPoint', { score: point.score })}
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+/** Items per level at the end of each day with recorded risk. */
+function RiskTrend({ projectId }: { projectId: string }): React.JSX.Element {
+  const trend = useQuery({
+    queryKey: ['risk', 'trend', projectId],
+    queryFn: () => riskApi.trend(projectId),
+  });
+  const points = trend.data?.points ?? [];
+  return (
+    <>
+      <h3>{t('risk.trend')}</h3>
+      {points.length === 0 ? (
+        <p className="muted">{t('risk.trendEmpty')}</p>
+      ) : (
+        <table className="table" aria-label={t('risk.trend')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('risk.date')}</th>
+              {RISK_LEVELS.map((level) => (
+                <th scope="col" key={level}>
+                  {riskLevelLabel(level)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {points.slice(-10).map((point) => (
+              <tr key={point.date}>
+                <td>{point.date}</td>
+                {RISK_LEVELS.map((level) => (
+                  <td key={level}>{formatNumber(point[level])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+/** Per-project weights, thresholds and windows of the score; editable with risk.manage. */
+export function RiskSettingsCard({ projectId }: { projectId: string }): React.JSX.Element | null {
+  const { can } = useProjectPermissions(projectId);
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: ['risk', 'settings', projectId],
+    queryFn: () => riskApi.settings(projectId),
+  });
+  const save = useMutation({
+    mutationFn: (config: RiskConfig) => riskApi.updateSettings(projectId, config),
+    onSuccess: (view) => {
+      client.setQueryData(['risk', 'settings', projectId], view);
+      void client.invalidateQueries({
+        queryKey: ['risk'],
+        predicate: (query) => query.queryKey[1] !== 'settings',
+      });
+    },
+  });
+  return (
+    <section className="card" aria-labelledby="risk-settings">
+      <h2 id="risk-settings">{t('risk.settings')}</h2>
+      <DataState isPending={settings.isPending} error={settings.error}>
+        {settings.data !== undefined && (
+          <>
+            <p className="muted">
+              {settings.data.customized ? t('risk.settingsCustom') : t('risk.settingsDefaults')}
+            </p>
+            <RiskConfigForm
+              key={settings.data.updatedAt ?? 'defaults'}
+              config={settings.data.config}
+              defaults={settings.data.defaults}
+              editable={can('risk.manage')}
+              saving={save.isPending}
+              error={save.error instanceof ApiError ? save.error.message : null}
+              onSave={(config) => {
+                save.mutate(config);
+              }}
+            />
+          </>
+        )}
+      </DataState>
+    </section>
+  );
+}
+
+function RiskConfigForm({
+  config,
+  defaults,
+  editable,
+  saving,
+  error,
+  onSave,
+}: {
+  config: RiskConfig;
+  defaults: RiskConfig;
+  editable: boolean;
+  saving: boolean;
+  error: string | null;
+  onSave: (config: RiskConfig) => void;
+}): React.JSX.Element {
+  const [draft, setDraft] = useState<RiskConfig>(config);
+  const total = RISK_FACTOR_CODES.reduce((sum, code) => sum + draft.weights[code], 0);
+  const ordered =
+    draft.thresholds.critical > draft.thresholds.high &&
+    draft.thresholds.high > draft.thresholds.medium;
+  const valid = total === 100 && ordered;
+  const num = (
+    label: string,
+    value: number,
+    onChange: (value: number) => void,
+    max = 100,
+  ): React.JSX.Element => (
+    <TextField
+      key={label}
+      label={label}
+      type="number"
+      min={0}
+      max={max}
+      value={String(value)}
+      disabled={!editable}
+      onChange={(event) => {
+        onChange(Number(event.target.value));
+      }}
+    />
+  );
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onSave(draft);
+      }}
+    >
+      <h3>{t('risk.weights')}</h3>
+      <div className="form-grid">
+        {RISK_FACTOR_CODES.map((code) =>
+          num(t(`risk.factor.${code}` as MessageKey), draft.weights[code], (value) => {
+            setDraft({ ...draft, weights: { ...draft.weights, [code]: value } });
+          }),
+        )}
+      </div>
+      <p className={total === 100 ? 'muted' : 'ui-field__error'}>
+        {t('risk.weightsTotal', { total })}
+      </p>
+      <h3>{t('risk.thresholds')}</h3>
+      <div className="form-grid">
+        {(['critical', 'high', 'medium'] as const).map((level) =>
+          num(riskLevelLabel(level), draft.thresholds[level], (value) => {
+            setDraft({ ...draft, thresholds: { ...draft.thresholds, [level]: value } });
+          }),
+        )}
+      </div>
+      {!ordered && <p className="ui-field__error">{t('risk.thresholdsOrder')}</p>}
+      <h3>{t('risk.windows')}</h3>
+      <div className="form-grid">
+        {num(
+          t('risk.defectHistoryDays'),
+          draft.windows.defectHistoryDays,
+          (value) => {
+            setDraft({ ...draft, windows: { ...draft.windows, defectHistoryDays: value } });
+          },
+          365,
+        )}
+        {num(
+          t('risk.recentChangeDays'),
+          draft.windows.recentChangeDays,
+          (value) => {
+            setDraft({ ...draft, windows: { ...draft.windows, recentChangeDays: value } });
+          },
+          365,
+        )}
+        {num(
+          t('risk.defaultProbabilityLabel'),
+          draft.defaultProbability,
+          (value) => {
+            setDraft({ ...draft, defaultProbability: value });
+          },
+          4,
+        )}
+      </div>
+      {editable && (
+        <p>
+          <Button type="submit" disabled={!valid || saving}>
+            {t('risk.saveSettings')}
+          </Button>{' '}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setDraft(defaults);
+            }}
+          >
+            {t('risk.restoreDefaults')}
+          </Button>
+        </p>
+      )}
+      {error !== null && (
+        <p className="ui-field__error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

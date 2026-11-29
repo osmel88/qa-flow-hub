@@ -517,3 +517,42 @@ The readiness metrics gain `risk: { high, critical, uncovered, notExecuted }`.
 - E2E: `risk.e2e.spec.ts` (ranking, factors, override, EN/ES).
 
 Migration: `20270509100000_risk_based_testing`. No new environment variable.
+
+### Debt fix (before S7-F10)
+
+Migration `20270516100000_risk_settings_history_links` adds three tables,
+all with tenant RLS.
+
+- **Per-project configuration** (`risk_settings`, one row per project):
+  factor weights (must add up to 100), level thresholds (critical > high >
+  medium), defect-history and recent-change windows (1–365 days) and the
+  default probability (1–4). Without a row the defaults apply: 40/10/15/10/
+  10/10/5, thresholds 70/45/20, windows 90 and 14 days, probability 2.
+  `GET /risk/settings?projectId=` (`analytics.read`), `PUT` (`risk.manage`,
+  audited with before/after). The app role cannot delete a row.
+- **Significant change** (`recent_change`, source returned in the factor):
+  - requirement: a `RequirementVersion` after the first whose title,
+    description, acceptance criteria or type differs from the previous one;
+  - test case: a `TestCaseVersion` after the first;
+  - work item: an audited update touching title, description, type or
+    estimate;
+  - development: a linked artifact that happened (or was linked) in the
+    window.
+
+  Status, priority, assignee, rank, sprint, release, parent, labels and
+  creation do not count.
+
+- **History and trend** (`risk_snapshots`, append-only): a point is stored
+  only when an item's score, computed level or effective level changes.
+  `GET /risk/:type/:id/history?days=` and `GET /risk/trend?projectId=&days=`
+  (levels per day, replayed from snapshots, no recalculation).
+- **Direct work item coverage** (`work_item_test_cases`):
+  `GET|POST /work-items/:id/test-cases`, `DELETE …/:testCaseId`
+  (`work_items.read` / `work_items.write`, audited). A work item's cases are
+  its direct cases plus those of its requirements, without duplicates.
+- **Plan/cycle scope:** uncovered high-risk requirements are only those
+  linked to a case of the plan/cycle or implemented by a work item of its
+  release.
+- **EN/ES:** severities use `value.<severity>`; change sources have their
+  own keys. Enums are unchanged.
+- Not included: bulk editing.

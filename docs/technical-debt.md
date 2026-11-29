@@ -1562,21 +1562,31 @@ The S7-F7 dashboard computes everything on read. Known limits:
 
 ## 73. Risk-based testing: what the first version leaves
 
-- **Weights and thresholds are global constants** (`RISK_FACTOR_MAX`,
-  `RISK_LEVEL_THRESHOLDS`, 90-day defect window, 14-day change window).
-  Per-project tuning would need a settings table and a migration.
-- **"Recent change" uses the item's `updatedAt`.** Commits, pull requests
-  and test case versions are not considered, and any edit (even a typo)
-  counts; a freshly created item always gets the 5 points.
-- **Computed on every read for the whole project.** Fine for hundreds of
-  items; thousands would need caching or an incremental snapshot.
-- **No history.** Score trends over time and "risk at release time" are not
-  stored.
-- **Work items inherit risk only through requirements.** A work item with
-  test cases linked directly (without a requirement) counts as uncovered.
-- **Defect severities in factor texts are not localized** (the raw enum,
-  e.g. `major`, is shown in both languages).
-- **Plan/cycle views list uncovered high-risk requirements of the whole
-  project,** not only those in the plan's scope, because plans do not link
-  requirements directly.
+Resolved by the S7-F9 debt fix (migration
+`20270516100000_risk_settings_history_links`):
+
+- Weights, thresholds, windows and the default probability are per project
+  (`risk_settings`, defaults = the original constants).
+- "Recent change" uses versions, audited content edits and linked
+  development, not `updatedAt`; creation no longer counts.
+- Risk history and project trend come from change-point `risk_snapshots`.
+- Work items count test cases linked directly (`work_item_test_cases`).
+- Defect severities and change sources are translated in EN/ES.
+- Plan/cycle views only list requirements in the plan's real scope.
+
+Still open:
+
+- **The current risk is still computed on every read** for the whole
+  project; only history and trend read stored snapshots.
+- **Snapshots are written when risk is read or edited,** not by a background
+  job. A change nobody looks at appears in the history at the next read, so
+  a point's time is when the change was observed.
+- **Test case versions are not diffed:** any version after the first counts
+  as a content change. Requirement versions are compared field by field.
+- **Any linked development artifact counts** as a change; its size or kind
+  is not weighed.
+- **Changing the configuration does not rewrite history;** the new scores
+  appear as new points.
+- **Plans and cycles still have no direct requirement link;** their scope is
+  derived from their cases and their release's work items.
 - **No bulk editing** of risk inputs; each item is assessed one by one.

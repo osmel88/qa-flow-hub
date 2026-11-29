@@ -28,6 +28,15 @@ export const RISK_FACTOR_CODES = [
 ] as const;
 export type RiskFactorCode = (typeof RISK_FACTOR_CODES)[number];
 
+/** Evidence of a significant change: content versions, content edits, linked development. */
+export const RISK_CHANGE_SOURCES = [
+  'requirement_version',
+  'test_case_version',
+  'work_item_edit',
+  'development',
+] as const;
+export type RiskChangeSource = (typeof RISK_CHANGE_SOURCES)[number];
+
 /** Maximum points per factor; they add up to 100. */
 export const RISK_FACTOR_MAX: Record<RiskFactorCode, number> = {
   impact_probability: 40,
@@ -45,16 +54,82 @@ export const RISK_DEFECT_HISTORY_DAYS = 90;
 export const RISK_RECENT_CHANGE_DAYS = 14;
 export const RISK_DEFAULT_PROBABILITY = 2;
 export const RISK_SCALE_MAX = 4;
+/** Defects counted by `defect_history` before it saturates. */
+export const RISK_DEFECT_HISTORY_CAP = 5;
+
+/** Per-project tuning of the score (S7-F9 debt fix). Defaults = the original rules. */
+export interface RiskConfig {
+  /** Maximum points per factor; must add up to 100. */
+  weights: Record<RiskFactorCode, number>;
+  thresholds: { critical: number; high: number; medium: number };
+  windows: { defectHistoryDays: number; recentChangeDays: number };
+  defaultProbability: number;
+}
+
+export const DEFAULT_RISK_CONFIG: RiskConfig = {
+  weights: { ...RISK_FACTOR_MAX },
+  thresholds: { ...RISK_LEVEL_THRESHOLDS },
+  windows: {
+    defectHistoryDays: RISK_DEFECT_HISTORY_DAYS,
+    recentChangeDays: RISK_RECENT_CHANGE_DAYS,
+  },
+  defaultProbability: RISK_DEFAULT_PROBABILITY,
+};
+
+const weight = z.number().int().min(0).max(100);
+const threshold = z.number().int().min(1).max(100);
+const windowDays = z.number().int().min(1).max(365);
+
+export const riskConfigSchema = z
+  .object({
+    weights: z
+      .object({
+        impact_probability: weight,
+        defect_history: weight,
+        open_defect_severity: weight,
+        coverage: weight,
+        recent_results: weight,
+        flaky: weight,
+        recent_change: weight,
+      })
+      .strict()
+      .refine((w) => Object.values(w).reduce((sum, v) => sum + v, 0) === 100, {
+        message: 'Weights must add up to 100',
+      }),
+    thresholds: z
+      .object({ critical: threshold, high: threshold, medium: threshold })
+      .strict()
+      .refine((t) => t.critical > t.high && t.high > t.medium, {
+        message: 'Thresholds must satisfy critical > high > medium',
+      }),
+    windows: z.object({ defectHistoryDays: windowDays, recentChangeDays: windowDays }).strict(),
+    defaultProbability: z.number().int().min(1).max(RISK_SCALE_MAX),
+  })
+  .strict();
+export type UpdateRiskConfigInput = z.infer<typeof riskConfigSchema>;
+
+export const riskSettingsQuerySchema = z.object({ projectId: z.string().min(1) });
+
+export interface RiskSettingsView {
+  projectId: string;
+  config: RiskConfig;
+  /** False while the project still uses the defaults. */
+  customized: boolean;
+  defaults: RiskConfig;
+  updatedAt: string | null;
+  updatedBy: { id: string; fullName: string } | null;
+}
 
 /** Item priority → default impact when none was set by hand. */
 export const PRIORITY_IMPACT: Record<string, number> = { low: 1, medium: 2, high: 3, critical: 4 };
 
-const OPEN_SEVERITY_POINTS: Record<string, number> = {
-  blocker: 15,
-  critical: 15,
-  major: 8,
-  minor: 3,
-  trivial: 1,
+/** Share of the `open_defect_severity` weight per worst open severity (15/8/3/1 of 15 by default). */
+export const OPEN_SEVERITY_SHARE: Record<string, number> = {
+  blocker: 1,
+  critical: 1,
+  major: 8 / 15,
+  minor: 3 / 15,
+  trivial: 1 / 15,
 };
 
 export const LEVEL_PRIORITY: Record<RiskLevel, TestingPriority> = {
@@ -82,8 +157,10 @@ export interface RiskInput {
   latestStatuses: string[];
   /** Effective flaky status of each linked case. */
   flakyStatuses: string[];
-  /** Last change of the item, when known. */
+  /** Last significant (content) change of the item, when known. */
   changedAt: Date | null;
+  /** Where `changedAt` comes from; see RISK_CHANGE_SOURCES. */
+  changeSource?: RiskChangeSource | null;
 }
 
 export interface RiskFactor {
@@ -106,10 +183,13 @@ export interface RiskEvaluation {
   factors: RiskFactor[];
 }
 
-export function riskLevelForScore(score: number): RiskLevel {
-  if (score >= RISK_LEVEL_THRESHOLDS.critical) return 'critical';
-  if (score >= RISK_LEVEL_THRESHOLDS.high) return 'high';
-  if (score >= RISK_LEVEL_THRESHOLDS.medium) return 'medium';
+export function riskLevelForScore(
+  score: number,
+  thresholds: RiskConfig['thresholds'] = RISK_LEVEL_THRESHOLDS,
+): RiskLevel {
+  if (score >= thresholds.critical) return 'critical';
+  if (score >= thresholds.high) return 'high';
+  if (score >= thresholds.medium) return 'medium';
   return 'low';
 }
 
@@ -117,8 +197,13 @@ export function isHighRisk(level: RiskLevel): boolean {
   return (HIGH_RISK_LEVELS as readonly string[]).includes(level);
 }
 
-/** Deterministic: the same input always gives the same score, factors and level. */
-export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvaluation {
+/** Deterministic: the same input and config always give the same score, factors and level. */
+export function computeRisk(
+  input: RiskInput,
+  now: Date = new Date(),
+  config: RiskConfig = DEFAULT_RISK_CONFIG,
+): RiskEvaluation {
+  const w = config.weights;
   const factors: RiskFactor[] = [];
   const add = (
     code: RiskFactorCode,
@@ -126,14 +211,14 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
     values: RiskFactor['values'],
     reason: string,
   ) => {
-    factors.push({ code, points, max: RISK_FACTOR_MAX[code], values, reason });
+    factors.push({ code, points: Math.round(points), max: w[code], values, reason });
   };
 
   const impact = input.impact ?? PRIORITY_IMPACT[input.priority] ?? 2;
-  const probability = input.probability ?? RISK_DEFAULT_PROBABILITY;
+  const probability = input.probability ?? config.defaultProbability;
   add(
     'impact_probability',
-    Math.round(((impact * probability) / (RISK_SCALE_MAX * RISK_SCALE_MAX)) * 40),
+    ((impact * probability) / (RISK_SCALE_MAX * RISK_SCALE_MAX)) * w.impact_probability,
     {
       impact,
       probability,
@@ -143,24 +228,25 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
     `Impact ${impact}/4 × probability ${probability}/4.`,
   );
 
-  const recent = Math.min(input.recentDefects, 5);
+  const historyDays = config.windows.defectHistoryDays;
+  const recent = Math.min(input.recentDefects, RISK_DEFECT_HISTORY_CAP);
   add(
     'defect_history',
-    recent * 2,
-    { defects: input.recentDefects, days: RISK_DEFECT_HISTORY_DAYS },
-    `${input.recentDefects} defect(s) raised in the last ${RISK_DEFECT_HISTORY_DAYS} days.`,
+    (recent / RISK_DEFECT_HISTORY_CAP) * w.defect_history,
+    { defects: input.recentDefects, days: historyDays },
+    `${input.recentDefects} defect(s) raised in the last ${historyDays} days.`,
   );
 
   const worst = input.openDefectSeverities.reduce<string | null>(
     (top, severity) =>
-      top === null || (OPEN_SEVERITY_POINTS[severity] ?? 0) > (OPEN_SEVERITY_POINTS[top] ?? 0)
+      top === null || (OPEN_SEVERITY_SHARE[severity] ?? 0) > (OPEN_SEVERITY_SHARE[top] ?? 0)
         ? severity
         : top,
     null,
   );
   add(
     'open_defect_severity',
-    worst === null ? 0 : (OPEN_SEVERITY_POINTS[worst] ?? 0),
+    worst === null ? 0 : (OPEN_SEVERITY_SHARE[worst] ?? 0) * w.open_defect_severity,
     { open: input.openDefectSeverities.length, severity: worst },
     worst === null
       ? 'No open defects.'
@@ -170,7 +256,7 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
   const coverageApplies = input.entityType !== 'test_case';
   add(
     'coverage',
-    coverageApplies && input.linkedCases === 0 ? 10 : 0,
+    coverageApplies && input.linkedCases === 0 ? w.coverage : 0,
     { cases: input.linkedCases, applies: coverageApplies ? 1 : 0 },
     !coverageApplies
       ? 'Coverage does not apply to a test case.'
@@ -183,7 +269,7 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
   const blocked = input.latestStatuses.filter((s) => s === 'blocked').length;
   add(
     'recent_results',
-    failed > 0 ? 10 : blocked > 0 ? 5 : 0,
+    failed > 0 ? w.recent_results : blocked > 0 ? w.recent_results / 2 : 0,
     { failed, blocked, executed: input.latestStatuses.length },
     failed > 0
       ? `${failed} linked case(s) failed in their latest result.`
@@ -196,7 +282,7 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
   const suspect = input.flakyStatuses.filter((s) => s === 'suspect').length;
   add(
     'flaky',
-    unstable > 0 ? 10 : suspect > 0 ? 5 : 0,
+    unstable > 0 ? w.flaky : suspect > 0 ? w.flaky / 2 : 0,
     { unstable, suspect },
     unstable > 0
       ? `${unstable} linked case(s) flaky or failing repeatedly.`
@@ -205,23 +291,28 @@ export function computeRisk(input: RiskInput, now: Date = new Date()): RiskEvalu
         : 'No flaky or suspect case.',
   );
 
+  const changeDays = config.windows.recentChangeDays;
   const changedRecently =
     input.changedAt !== null &&
-    now.getTime() - input.changedAt.getTime() <= RISK_RECENT_CHANGE_DAYS * 86_400_000;
+    now.getTime() - input.changedAt.getTime() <= changeDays * 86_400_000;
   add(
     'recent_change',
-    changedRecently ? 5 : 0,
-    { days: RISK_RECENT_CHANGE_DAYS, changedAt: input.changedAt?.toISOString() ?? null },
+    changedRecently ? w.recent_change : 0,
+    {
+      days: changeDays,
+      changedAt: input.changedAt?.toISOString() ?? null,
+      source: input.changeSource ?? null,
+    },
     changedRecently
-      ? `Changed in the last ${RISK_RECENT_CHANGE_DAYS} days.`
-      : `No change recorded in the last ${RISK_RECENT_CHANGE_DAYS} days.`,
+      ? `Content changed in the last ${changeDays} days (${input.changeSource ?? 'unknown'}).`
+      : `No content change recorded in the last ${changeDays} days.`,
   );
 
   const score = Math.min(
     100,
     factors.reduce((sum, factor) => sum + factor.points, 0),
   );
-  const computedLevel = riskLevelForScore(score);
+  const computedLevel = riskLevelForScore(score, config.thresholds);
   const level = input.manualLevel ?? computedLevel;
   return {
     score,
@@ -325,4 +416,44 @@ export interface ScopeRiskView {
   /** High/critical requirements of the project without any linked case. */
   uncoveredHighRiskRequirements: RiskEntityRef[];
   computedAt: string;
+}
+
+// --- History (S7-F9 debt fix) -------------------------------------------------
+
+export const riskHistoryQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(90),
+});
+export type RiskHistoryQuery = z.infer<typeof riskHistoryQuerySchema>;
+
+export const riskTrendQuerySchema = riskHistoryQuerySchema.extend({
+  projectId: z.string().min(1),
+});
+export type RiskTrendQuery = z.infer<typeof riskTrendQuerySchema>;
+
+/** One recorded change of an item's risk (a snapshot is written only when it changes). */
+export interface RiskSnapshotPoint {
+  recordedAt: string;
+  score: number;
+  computedLevel: RiskLevel;
+  level: RiskLevel;
+}
+
+export interface RiskHistoryView {
+  entity: RiskEntityRef;
+  points: RiskSnapshotPoint[];
+}
+
+/** Items per effective level at the end of each day that has snapshots. */
+export interface RiskTrendPoint {
+  date: string;
+  low: number;
+  medium: number;
+  high: number;
+  critical: number;
+}
+
+export interface RiskTrendView {
+  projectId: string;
+  days: number;
+  points: RiskTrendPoint[];
 }

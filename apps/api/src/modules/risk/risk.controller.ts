@@ -4,10 +4,17 @@ import {
   ListRiskQuery,
   RISK_ENTITY_TYPES,
   RiskEntityType,
+  RiskHistoryQuery,
   RiskSummaryQuery,
+  RiskTrendQuery,
   UpdateRiskAssessmentInput,
+  UpdateRiskConfigInput,
   listRiskQuerySchema,
+  riskConfigSchema,
+  riskHistoryQuerySchema,
+  riskSettingsQuerySchema,
   riskSummaryQuerySchema,
+  riskTrendQuerySchema,
   updateRiskAssessmentSchema,
 } from '@qa-flow-hub/shared';
 import { z } from 'zod';
@@ -57,6 +64,42 @@ export class RiskController {
   @ApiOperation({ summary: 'Risk coverage of a test plan scope' })
   plan(@Param('id') id: string) {
     return this.risk.planRisk(id);
+  }
+
+  @RequirePermission('analytics.read')
+  @Get('settings')
+  @ApiOperation({ summary: 'Risk configuration of a project (defaults when not customized)' })
+  settings(@Query(zodQuery(riskSettingsQuerySchema)) query: { projectId: string }) {
+    return this.risk.settings(query.projectId);
+  }
+
+  @RequirePermission('risk.manage')
+  @Put('settings')
+  @ApiOperation({ summary: 'Replace the risk configuration of a project' })
+  updateSettings(
+    @Query(zodQuery(riskSettingsQuerySchema)) query: { projectId: string },
+    @Body(zodBody(riskConfigSchema)) body: UpdateRiskConfigInput,
+    @CurrentUser() user: CurrentUserContext,
+  ) {
+    return this.risk.updateSettings(query.projectId, body, user.userId);
+  }
+
+  @RequirePermission('analytics.read')
+  @Get('trend')
+  @ApiOperation({ summary: 'Items per risk level per day, from recorded snapshots' })
+  trend(@Query(zodQuery(riskTrendQuerySchema)) query: RiskTrendQuery) {
+    return this.risk.trend(query.projectId, query.days);
+  }
+
+  @RequirePermission('analytics.read')
+  @Get(':entityType/:entityId/history')
+  @ApiOperation({ summary: 'Recorded risk changes of one item' })
+  history(
+    @Param('entityType') type: string,
+    @Param('entityId') id: string,
+    @Query(zodQuery(riskHistoryQuerySchema)) query: RiskHistoryQuery,
+  ) {
+    return this.risk.history(entityType(type), id, query.days);
   }
 
   @RequirePermission('analytics.read')

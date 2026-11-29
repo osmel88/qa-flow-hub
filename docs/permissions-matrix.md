@@ -366,10 +366,14 @@ the individual cases or results).
 
 ## Risk-based testing (S7-F9)
 
-| Action                                                                    | Permission       |
-| ------------------------------------------------------------------------- | ---------------- |
-| View risk scores, the ranking, summary and plan/cycle risk (`GET /risk…`) | `analytics.read` |
-| Set impact, probability, manual level and rationale (`PUT /risk/…`)       | `risk.manage`    |
+| Action                                                                    | Permission         |
+| ------------------------------------------------------------------------- | ------------------ |
+| View risk scores, the ranking, summary and plan/cycle risk (`GET /risk…`) | `analytics.read`   |
+| Set impact, probability, manual level and rationale (`PUT /risk/…`)       | `risk.manage`      |
+| View the project risk configuration, history and trend                    | `analytics.read`   |
+| Change the project risk configuration (`PUT /risk/settings`)              | `risk.manage`      |
+| List test cases linked directly to a work item                            | `work_items.read`  |
+| Link or unlink a test case to a work item                                 | `work_items.write` |
 
 Every route resolves the project from the entity, plan or cycle; another
 organization or a hidden project answers 404, a project-level revoke 403.

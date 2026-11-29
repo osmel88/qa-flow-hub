@@ -292,10 +292,11 @@ describe('Risk-based testing', () => {
       coverage: 0,
       recent_results: 10,
       flaky: 0,
-      recent_change: 5,
+      // Creation is not a significant change: only later content versions count.
+      recent_change: 0,
     });
     expect(testCaseRisk).toMatchObject({
-      score: 42,
+      score: 37,
       level: 'medium',
       priority: 'P3',
       manualLevel: null,
@@ -307,7 +308,7 @@ describe('Risk-based testing', () => {
     const requirementRisk = await risk('requirement', covered);
     expect(points(requirementRisk)).toMatchObject({ impact_probability: 20, coverage: 0 });
     expect(requirementRisk).toMatchObject({
-      score: 52,
+      score: 47,
       level: 'high',
       priority: 'P2',
       linkedCases: 1,
@@ -315,18 +316,18 @@ describe('Risk-based testing', () => {
 
     const uncoveredRisk = await risk('requirement', uncovered);
     expect(points(uncoveredRisk)).toMatchObject({ impact_probability: 5, coverage: 10 });
-    expect(uncoveredRisk).toMatchObject({ score: 20, level: 'medium', linkedCases: 0 });
+    expect(uncoveredRisk).toMatchObject({ score: 15, level: 'low', linkedCases: 0 });
 
     // A work item reaches cases through its linked requirements.
     const workItemRisk = await risk('work_item', workItemId);
-    expect(workItemRisk).toMatchObject({ score: 42, linkedCases: 1 });
+    expect(workItemRisk).toMatchObject({ score: 37, linkedCases: 1 });
   });
 
   it('filters and sorts by risk', async () => {
     const { failing, covered, uncovered } = await scenario();
     const all = await listRisk();
     expect(all.meta.total).toBe(4);
-    expect(all.data.map((row) => row.score)).toEqual([52, 42, 42, 20]);
+    expect(all.data.map((row) => row.score)).toEqual([47, 37, 37, 15]);
     expect((await listRisk('&minLevel=high')).data.map((r) => r.entity.id)).toEqual([covered]);
     expect(
       (await listRisk('&level=medium&entityType=test_case')).data.map((r) => r.entity.id),
@@ -354,10 +355,10 @@ describe('Risk-based testing', () => {
     );
     expect(points(raised)['impact_probability']).toBe(40);
     expect(raised).toMatchObject({
-      score: 72,
-      computedLevel: 'critical',
-      level: 'critical',
-      priority: 'P1',
+      score: 67,
+      computedLevel: 'high',
+      level: 'high',
+      priority: 'P2',
     });
 
     const overridden = ok<Risk>(
@@ -369,8 +370,8 @@ describe('Risk-based testing', () => {
       ),
     );
     expect(overridden).toMatchObject({
-      score: 72,
-      computedLevel: 'critical',
+      score: 67,
+      computedLevel: 'high',
       manualLevel: 'low',
       level: 'low',
       priority: 'P4',
@@ -378,7 +379,7 @@ describe('Risk-based testing', () => {
     });
 
     const cleared = ok<Risk>(await assess('test_case', failing, { manualLevel: null }, lead));
-    expect(cleared).toMatchObject({ manualLevel: null, level: 'critical' });
+    expect(cleared).toMatchObject({ manualLevel: null, level: 'high' });
 
     expect(
       await owner.auditLog.count({
@@ -424,7 +425,8 @@ describe('Risk-based testing', () => {
     expect(plan.cases[0]).toMatchObject({ testCaseId: critical, level: 'critical' });
     expect(plan.coverage).toEqual({ highRisk: 1, executed: 0, percent: 0 });
     expect(plan.unexecutedHighRisk.map((c) => c.testCaseId)).toEqual([critical]);
-    expect(plan.uncoveredHighRiskRequirements.map((r) => r.id)).toEqual([gap.id]);
+    // The gap is not verified by a plan case nor implemented in the plan's release.
+    expect(plan.uncoveredHighRiskRequirements).toEqual([]);
 
     const cycleId = ok<{ id: string }>(
       await post('/api/v1/test-cycles', { testPlanId: planId, name: 'Cycle one' }),
@@ -523,5 +525,246 @@ describe('Risk-based testing', () => {
     );
     expect((await get(`${RISK}/test_case/${failing}`, viewer)).statusCode).toBe(403);
     expect((await get(`${RISK}?projectId=${acme.projectId}`, viewer)).statusCode).toBe(403);
+  });
+
+  // --- S7-F9 debt fix -----------------------------------------------------------
+
+  const patch = (path: string, body: object, account: TestAccount = acme.owner) =>
+    request('PATCH', path, as(account, body));
+  const workItem = async (title: string, extra: object = {}) =>
+    ok<{ id: string }>(
+      await post('/api/v1/work-items', {
+        projectId: acme.projectId,
+        type: 'story',
+        title,
+        ...extra,
+      }),
+      201,
+    ).id;
+  const factor = (view: Risk, code: string) => view.factors.find((f) => f.code === code);
+
+  it('covers a work item with directly linked test cases, audited and isolated', async () => {
+    const caseId = await testCase('Direct case');
+    const itemId = await workItem('Direct story');
+    expect((await risk('work_item', itemId)).linkedCases).toBe(0);
+
+    const linked = ok<{ created: boolean }>(
+      await post(`/api/v1/work-items/${itemId}/test-cases`, { testCaseId: caseId }),
+    );
+    expect(linked.created).toBe(true);
+    expect(
+      ok<{ created: boolean }>(
+        await post(`/api/v1/work-items/${itemId}/test-cases`, { testCaseId: caseId }),
+      ).created,
+    ).toBe(false);
+    const list = ok<Array<{ testCaseId: string }>>(
+      await get(`/api/v1/work-items/${itemId}/test-cases`),
+    );
+    expect(list.map((row) => row.testCaseId)).toEqual([caseId]);
+    const covered = await risk('work_item', itemId);
+    expect(covered.linkedCases).toBe(1);
+    expect(points(covered)['coverage']).toBe(0);
+
+    // Inherited and direct cases are merged without double counting.
+    const requirement = await createRequirement('Direct requirement');
+    await linkCase(requirement.id, caseId);
+    ok(await post(`/api/v1/requirements/${requirement.id}/work-items`, { workItemId: itemId }));
+    expect((await risk('work_item', itemId)).linkedCases).toBe(1);
+
+    const viewer = await acme.addMember('viewer');
+    expect(
+      (await post(`/api/v1/work-items/${itemId}/test-cases`, { testCaseId: caseId }, viewer))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          `/api/v1/work-items/${itemId}/test-cases`,
+          { testCaseId: caseId },
+          globex.owner,
+          globex,
+        )
+      ).statusCode,
+    ).toBe(404);
+    const foreignCase = ok<{ id: string }>(
+      await post(
+        '/api/v1/test-cases',
+        {
+          suiteId: ok<{ id: string }>(
+            await post(
+              '/api/v1/test-suites',
+              { projectId: globex.projectId, name: 'Globex suite' },
+              globex.owner,
+              globex,
+            ),
+            201,
+          ).id,
+          title: 'Foreign case',
+        },
+        globex.owner,
+        globex,
+      ),
+      201,
+    ).id;
+    expect(
+      (await post(`/api/v1/work-items/${itemId}/test-cases`, { testCaseId: foreignCase }))
+        .statusCode,
+    ).toBe(404);
+
+    expect(
+      (await request('DELETE', `/api/v1/work-items/${itemId}/test-cases/${caseId}`, as(acme.owner)))
+        .statusCode,
+    ).toBe(204);
+    expect(await owner.auditLog.count({ where: { entityType: 'WorkItemTestCase' } })).toBe(2);
+  });
+
+  it('counts only significant content changes as recent change', async () => {
+    const requirement = await createRequirement('Content requirement');
+    const caseId = await testCase('Content case');
+    const itemId = await workItem('Content story');
+    const recent = async (type: string, id: string) =>
+      factor(await risk(type, id), 'recent_change');
+
+    // Creation and administrative edits do not count.
+    ok(await post(`/api/v1/requirements/${requirement.id}/status`, { status: 'in_review' }), 200);
+    ok(await patch(`/api/v1/requirements/${requirement.id}`, { priority: 'high' }));
+    ok(await patch(`/api/v1/work-items/${itemId}`, { status: 'ready', priority: 'high' }));
+    ok(await patch(`/api/v1/test-cases/${caseId}`, { tags: ['smoke'] }));
+    expect((await recent('requirement', requirement.id))?.points).toBe(0);
+    expect((await recent('work_item', itemId))?.points).toBe(0);
+
+    ok(await patch(`/api/v1/requirements/${requirement.id}`, { description: 'Now with refunds' }));
+    ok(await patch(`/api/v1/work-items/${itemId}`, { title: 'Content story v2' }));
+    ok(await patch(`/api/v1/test-cases/${caseId}`, { expectedResult: 'Receipt shown' }));
+    expect(await recent('requirement', requirement.id)).toMatchObject({
+      points: 5,
+      values: { source: 'requirement_version' },
+    });
+    expect(await recent('work_item', itemId)).toMatchObject({
+      points: 5,
+      values: { source: 'work_item_edit' },
+    });
+    expect(await recent('test_case', caseId)).toMatchObject({
+      points: 5,
+      values: { source: 'test_case_version' },
+    });
+  });
+
+  it('stores a validated per-project configuration, audited, for risk.manage only', async () => {
+    const requirement = await createRequirement('Configured');
+    const defaults = ok<{ customized: boolean; config: { weights: Record<string, number> } }>(
+      await get(`${RISK}/settings?projectId=${acme.projectId}`),
+    );
+    expect(defaults.customized).toBe(false);
+    expect(defaults.config.weights['impact_probability']).toBe(40);
+    expect((await risk('requirement', requirement.id)).score).toBe(20);
+
+    const config = {
+      weights: {
+        impact_probability: 20,
+        defect_history: 10,
+        open_defect_severity: 15,
+        coverage: 30,
+        recent_results: 10,
+        flaky: 10,
+        recent_change: 5,
+      },
+      thresholds: { critical: 60, high: 35, medium: 10 },
+      windows: { defectHistoryDays: 30, recentChangeDays: 7 },
+      defaultProbability: 2,
+    };
+    const tester = await acme.addMember('tester');
+    const settingsPath = `${RISK}/settings?projectId=${acme.projectId}`;
+    expect((await put(settingsPath, config, tester)).statusCode).toBe(403);
+    expect(
+      (await put(settingsPath, { ...config, thresholds: { critical: 10, high: 35, medium: 5 } }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await put(settingsPath, { ...config, weights: { ...config.weights, coverage: 31 } }))
+        .statusCode,
+    ).toBe(400);
+    const lead = await acme.addMember('qa_lead');
+    const saved = ok<{ customized: boolean; config: typeof config }>(
+      await put(settingsPath, config, lead),
+    );
+    expect(saved).toMatchObject({ customized: true, config });
+
+    const reweighted = await risk('requirement', requirement.id);
+    expect(points(reweighted)).toMatchObject({ impact_probability: 5, coverage: 30 });
+    expect(reweighted).toMatchObject({ score: 35, computedLevel: 'high' });
+    expect(factor(reweighted, 'coverage')?.max).toBe(30);
+    expect(await owner.auditLog.count({ where: { entityType: 'RiskSetting' } })).toBe(1);
+
+    expect(
+      (await get(`${RISK}/settings?projectId=${acme.projectId}`, globex.owner, globex)).statusCode,
+    ).toBe(404);
+    const appRole = new PrismaClient({ datasources: { db: { url: appRoleUrl() } } });
+    try {
+      await expect(appRole.$executeRawUnsafe(`DELETE FROM "risk_settings"`)).rejects.toThrow();
+      await expect(appRole.$executeRawUnsafe(`DELETE FROM "risk_snapshots"`)).rejects.toThrow();
+      await expect(
+        appRole.$executeRawUnsafe(`UPDATE "risk_snapshots" SET "score" = 0`),
+      ).rejects.toThrow();
+    } finally {
+      await appRole.$disconnect();
+    }
+  });
+
+  it('records risk history only on change and replays it as a trend', async () => {
+    const requirement = await createRequirement('Tracked');
+    await risk('requirement', requirement.id);
+    await risk('requirement', requirement.id);
+    ok(await assess('requirement', requirement.id, { manualLevel: 'critical' }));
+
+    const history = ok<{ points: Array<{ score: number; level: string }> }>(
+      await get(`${RISK}/requirement/${requirement.id}/history`),
+    );
+    expect(history.points.map((p) => p.level)).toEqual(['medium', 'critical']);
+    expect(history.points.every((p) => p.score === 20)).toBe(true);
+
+    const trend = ok<{ points: Array<{ date: string; critical: number; medium: number }> }>(
+      await get(`${RISK}/trend?projectId=${acme.projectId}&days=7`),
+    );
+    const today = trend.points.at(-1);
+    expect(today?.date).toBe(new Date().toISOString().slice(0, 10));
+    expect(today).toMatchObject({ critical: 1, medium: 0 });
+
+    expect(
+      (await get(`${RISK}/requirement/${requirement.id}/history`, globex.owner, globex)).statusCode,
+    ).toBe(404);
+    const foreignTrend = await get(
+      `${RISK}/trend?projectId=${acme.projectId}`,
+      globex.owner,
+      globex,
+    );
+    expect(foreignTrend.statusCode).toBe(404);
+  });
+
+  it('limits plan uncovered requirements to the plan scope and release', async () => {
+    const releaseId = await release();
+    const [inScope] = (await cases(1)) as [string];
+    const verified = await createRequirement('Verified in plan', 'critical');
+    await linkCase(verified.id, inScope);
+    const releaseGap = await createRequirement('Release gap');
+    ok(await assess('requirement', releaseGap.id, { manualLevel: 'high' }));
+    const releaseItem = await workItem('Release story', { releaseId });
+    ok(await post(`/api/v1/requirements/${releaseGap.id}/work-items`, { workItemId: releaseItem }));
+    const projectGap = await createRequirement('Elsewhere');
+    ok(await assess('requirement', projectGap.id, { manualLevel: 'critical' }));
+
+    const planId = ok<{ id: string }>(
+      await post('/api/v1/test-plans', {
+        projectId: acme.projectId,
+        name: 'Release plan',
+        suiteIds: [suiteId],
+        releaseId,
+      }),
+      201,
+    ).id;
+    const plan = ok<{ uncoveredHighRiskRequirements: Array<{ id: string }> }>(
+      await get(`${RISK}/test-plans/${planId}`),
+    );
+    expect(plan.uncoveredHighRiskRequirements.map((r) => r.id)).toEqual([releaseGap.id]);
   });
 });

@@ -143,4 +143,148 @@ export class RiskRepository extends TenantAwareRepository {
       include: ASSESSMENT_INCLUDE,
     });
   }
+
+  // --- S7-F9 debt fix --------------------------------------------------------
+
+  /** Test cases linked straight to the project's work items. */
+  workItemCaseLinks(projectId: string) {
+    return this.prisma.workItemTestCase.findMany({
+      where: this.scope({ projectId }),
+      select: { workItemId: true, testCaseId: true },
+    });
+  }
+
+  settings(projectId: string) {
+    return this.prisma.riskSetting.findFirst({
+      where: this.scope({ projectId }),
+      include: { updatedBy: { select: { id: true, fullName: true } } },
+    });
+  }
+
+  upsertSettings(
+    projectId: string,
+    config: Prisma.InputJsonValue,
+    updatedById: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    return tx.riskSetting.upsert({
+      where: { projectId },
+      create: { projectId, config, updatedById, organizationId: this.organizationId },
+      update: { config, updatedById },
+      include: { updatedBy: { select: { id: true, fullName: true } } },
+    });
+  }
+
+  /** Every version of the requirements that got a new version since `since`. */
+  requirementVersionsSince(requirementIds: string[], since: Date) {
+    if (requirementIds.length === 0) return Promise.resolve([]);
+    return this.prisma.requirementVersion.findMany({
+      where: this.scope({
+        requirementId: { in: requirementIds },
+        requirement: { versions: { some: { changedAt: { gte: since }, version: { gt: 1 } } } },
+      }),
+      select: { requirementId: true, version: true, snapshot: true, changedAt: true },
+      orderBy: [{ requirementId: 'asc' }, { version: 'asc' }],
+    });
+  }
+
+  /** Content versions after the first one (edits and restores) since `since`. */
+  testCaseVersionsSince(projectId: string, since: Date) {
+    return this.prisma.testCaseVersion.findMany({
+      where: this.scope({ projectId, version: { gt: 1 }, createdAt: { gte: since } }),
+      select: { testCaseId: true, createdAt: true },
+    });
+  }
+
+  /** Audited work item updates since `since`; `changes` holds the changed fields. */
+  workItemEditsSince(workItemIds: string[], since: Date) {
+    if (workItemIds.length === 0) return Promise.resolve([]);
+    return this.prisma.auditLog.findMany({
+      where: this.scope({
+        entityType: 'WorkItem',
+        action: 'update' as const,
+        entityId: { in: workItemIds },
+        createdAt: { gte: since },
+      }),
+      select: { entityId: true, changes: true, createdAt: true },
+    });
+  }
+
+  /** Development artifacts (commits, PRs, builds…) linked to the project's work items. */
+  workItemDevelopmentSince(projectId: string, since: Date) {
+    return this.prisma.workItemDevelopmentLink.findMany({
+      where: this.scope({
+        projectId,
+        OR: [
+          { artifact: { occurredAt: { gte: since } } },
+          { artifact: { occurredAt: null }, createdAt: { gte: since } },
+        ],
+      }),
+      select: { workItemId: true, createdAt: true, artifact: { select: { occurredAt: true } } },
+    });
+  }
+
+  /** Latest snapshot per item of a project (model query, so it runs under the tenant context). */
+  latestSnapshots(projectId: string) {
+    return this.prisma.riskSnapshot.findMany({
+      where: this.scope({ projectId }),
+      distinct: ['entityType', 'entityId'],
+      select: { entityType: true, entityId: true, score: true, level: true, computedLevel: true },
+      orderBy: [{ entityType: 'asc' }, { entityId: 'asc' }, { recordedAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  async addSnapshots(
+    projectId: string,
+    rows: Array<{
+      entityType: string;
+      entityId: string;
+      score: number;
+      level: string;
+      computedLevel: string;
+    }>,
+    recordedAt: Date,
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    await this.prisma.riskSnapshot.createMany({
+      data: rows.map((row) => ({
+        ...row,
+        projectId,
+        recordedAt,
+        organizationId: this.organizationId,
+      })),
+    });
+  }
+
+  history(projectId: string, entityType: RiskEntityType, entityId: string, since: Date) {
+    return this.prisma.riskSnapshot.findMany({
+      where: this.scope({ projectId, entityType, entityId, recordedAt: { gte: since } }),
+      select: { recordedAt: true, score: true, level: true, computedLevel: true },
+      orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** Snapshots of a project ordered by time (the trend replays them). */
+  snapshots(projectId: string) {
+    return this.prisma.riskSnapshot.findMany({
+      where: this.scope({ projectId }),
+      select: { entityType: true, entityId: true, level: true, recordedAt: true },
+      orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** Release of a plan or cycle (null when none). */
+  async scopeRelease(type: 'test_plan' | 'test_cycle', id: string): Promise<string | null> {
+    const row =
+      type === 'test_plan'
+        ? await this.prisma.testPlan.findFirst({
+            where: this.scope({ id }),
+            select: { releaseId: true },
+          })
+        : await this.prisma.testCycle.findFirst({
+            where: this.scope({ id }),
+            select: { releaseId: true },
+          });
+    return row?.releaseId ?? null;
+  }
 }

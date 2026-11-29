@@ -76,13 +76,43 @@ items without tests or execution become blockers, high ones warnings. Adding
 a source to readiness is therefore "produce facts, add a rule, add a test"
 — the decision order did not change.
 
-## 6. Try it
+## 6. Configuration, change evidence and history
+
+**Configuration as data.** `computeRisk(input, now, config)` takes a
+`RiskConfig`; `DEFAULT_RISK_CONFIG` is built from the original constants, so
+a project without a `risk_settings` row scores exactly as before. The JSON is
+validated with `riskConfigSchema` (weights sum to 100, ordered thresholds)
+before it is stored, and the `PUT` is audited with the old and new config.
+
+**What counts as a change.** `updatedAt` moves for any edit, including a
+status change, so it is a poor signal. `RiskService.contentChanges()`
+instead asks the history the product already keeps: requirement versions
+(diffed against the previous version on the content fields), test case
+versions, audit entries of work item updates whose changed fields intersect
+`WORK_ITEM_CONTENT_FIELDS`, and linked development artifacts. The newest
+evidence wins and its source travels in the factor values, so the UI can say
+_why_ the item counts as changed.
+
+**History without recalculation.** Every evaluation compares the result with
+the latest `risk_snapshots` row of each item and inserts a row only when the
+score or a level changed. The table is append-only (the app role has no
+`UPDATE`/`DELETE`). A trend is a replay: walk the snapshots in time order,
+keep the latest level per item and count levels at the end of each day. That
+costs one indexed query instead of re-scoring the project for each day.
+
+**Scope by relationship.** A plan has no requirement list, so its scope is
+derived: requirements linked to the plan's cases, plus requirements
+implemented by work items of the plan's release.
+
+## 7. Try it
 
 1. `GET /api/v1/risk?projectId=…&minLevel=high` — the riskiest items.
 2. Open one with `GET /api/v1/risk/requirement/:id` and read the factors.
 3. `PUT` `{ "manualLevel": "critical", "rationale": "Payments" }` and see
    `level` change while `score` stays.
 4. Check `GET /api/v1/releases/:id/readiness` for `critical_risk_*` reasons.
+5. `PUT /api/v1/risk/settings?projectId=…` with other thresholds and watch
+   `GET /api/v1/risk/requirement/:id/history` gain a point.
 
 Exercise: add a factor (for example "linked to an open incident"). You will
 touch `RISK_FACTOR_CODES`, `RISK_FACTOR_MAX`, `computeRisk()`, the facts in

@@ -133,4 +133,60 @@ export class RequirementLinksRepository extends TenantAwareRepository {
       orderBy: [{ requirement: { key: 'asc' } }],
     });
   }
+
+  async lockTestCase(id: string, tx: PrismaTransaction): Promise<LockedRow | null> {
+    const rows = await tx.$queryRaw<LockedRow[]>`
+      SELECT "id", "projectId", "key" FROM "test_cases"
+      WHERE "id" = ${id} AND "organizationId" = ${this.organizationId}
+        AND "deletedAt" IS NULL AND "archivedAt" IS NULL
+      FOR SHARE
+    `;
+    return rows[0] ?? null;
+  }
+
+  /** Inserts unless the work item ↔ test case link exists; true when a row was created. */
+  async insertTestCase(
+    data: { projectId: string; workItemId: string; testCaseId: string; createdById: string },
+    tx: PrismaTransaction,
+  ): Promise<boolean> {
+    const { count } = await tx.workItemTestCase.createMany({
+      data: [{ ...data, organizationId: this.organizationId }],
+      skipDuplicates: true,
+    });
+    return count === 1;
+  }
+
+  findTestCaseLink(workItemId: string, testCaseId: string, tx: PrismaTransaction) {
+    return tx.workItemTestCase.findFirst({
+      where: { organizationId: this.organizationId, workItemId, testCaseId },
+    });
+  }
+
+  async removeTestCase(
+    workItemId: string,
+    testCaseId: string,
+    tx: PrismaTransaction,
+  ): Promise<string | null> {
+    const existing = await this.findTestCaseLink(workItemId, testCaseId, tx);
+    if (existing === null) {
+      return null;
+    }
+    const { count } = await tx.workItemTestCase.deleteMany({
+      where: { organizationId: this.organizationId, id: existing.id },
+    });
+    return count === 1 ? existing.id : null;
+  }
+
+  /** Live test cases linked directly to a work item, by key. */
+  testCasesOf(workItemId: string) {
+    return this.prisma.workItemTestCase.findMany({
+      where: {
+        organizationId: this.organizationId,
+        workItemId,
+        testCase: { deletedAt: null, archivedAt: null },
+      },
+      include: { testCase: { select: { id: true, key: true, title: true, priority: true } } },
+      orderBy: { testCase: { key: 'asc' } },
+    });
+  }
 }

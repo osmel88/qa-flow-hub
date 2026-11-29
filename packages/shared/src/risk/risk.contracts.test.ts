@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_RISK_CONFIG,
+  type RiskConfig,
   type RiskInput,
   computeRisk,
+  riskConfigSchema,
+  riskTrendQuerySchema,
   listRiskQuerySchema,
   riskLevelForScore,
   updateRiskAssessmentSchema,
@@ -126,7 +130,7 @@ describe('computeRisk', () => {
 
 describe('riskLevelForScore', () => {
   it('applies the 20 / 45 / 70 thresholds', () => {
-    expect([0, 19, 20, 44, 45, 69, 70, 100].map(riskLevelForScore)).toEqual([
+    expect([0, 19, 20, 44, 45, 69, 70, 100].map((score) => riskLevelForScore(score))).toEqual([
       'low',
       'low',
       'medium',
@@ -155,5 +159,102 @@ describe('risk schemas', () => {
     expect(query).toMatchObject({ minLevel: 'high', level: 'critical' });
     expect(query.sort).toBe('score');
     expect(listRiskQuerySchema.safeParse({ projectId: 'p', level: 'huge' }).success).toBe(false);
+  });
+});
+
+describe('per-project risk configuration', () => {
+  const custom = (overrides: Partial<RiskConfig>): RiskConfig => ({
+    ...DEFAULT_RISK_CONFIG,
+    ...overrides,
+  });
+
+  it('keeps the original rules as defaults', () => {
+    expect(DEFAULT_RISK_CONFIG).toEqual({
+      weights: {
+        impact_probability: 40,
+        defect_history: 10,
+        open_defect_severity: 15,
+        coverage: 10,
+        recent_results: 10,
+        flaky: 10,
+        recent_change: 5,
+      },
+      thresholds: { critical: 70, high: 45, medium: 20 },
+      windows: { defectHistoryDays: 90, recentChangeDays: 14 },
+      defaultProbability: 2,
+    });
+    expect(computeRisk(input(), now).score).toBe(
+      computeRisk(input(), now, DEFAULT_RISK_CONFIG).score,
+    );
+  });
+
+  it('scales every factor with its configured weight', () => {
+    const config = custom({
+      weights: {
+        impact_probability: 20,
+        defect_history: 10,
+        open_defect_severity: 30,
+        coverage: 20,
+        recent_results: 10,
+        flaky: 4,
+        recent_change: 6,
+      },
+    });
+    const risk = computeRisk(
+      input({
+        linkedCases: 0,
+        openDefectSeverities: ['major'],
+        latestStatuses: ['blocked'],
+        flakyStatuses: ['suspect'],
+        recentDefects: 10,
+      }),
+      now,
+      config,
+    );
+    expect(points(risk, 'impact_probability')).toBe(5); // 2×2/16×20
+    expect(points(risk, 'open_defect_severity')).toBe(16); // 8/15×30
+    expect(points(risk, 'coverage')).toBe(20);
+    expect(points(risk, 'recent_results')).toBe(5);
+    expect(points(risk, 'flaky')).toBe(2);
+    expect(points(risk, 'defect_history')).toBe(10);
+    expect(risk.factors.find((f) => f.code === 'coverage')?.max).toBe(20);
+  });
+
+  it('applies custom thresholds, windows and default probability', () => {
+    const config = custom({
+      thresholds: { critical: 30, high: 20, medium: 10 },
+      windows: { defectHistoryDays: 30, recentChangeDays: 3 },
+      defaultProbability: 4,
+    });
+    const changedAt = new Date(now.getTime() - 5 * 86_400_000);
+    const risk = computeRisk(
+      input({ changedAt, changeSource: 'requirement_version' }),
+      now,
+      config,
+    );
+    expect(points(risk, 'impact_probability')).toBe(20); // 2×4/16×40
+    expect(points(risk, 'recent_change')).toBe(0); // 5 days > 3-day window
+    expect(risk.computedLevel).toBe('high');
+    const inside = computeRisk(input({ changedAt, changeSource: 'development' }), now);
+    const factor = inside.factors.find((f) => f.code === 'recent_change');
+    expect(factor?.points).toBe(5);
+    expect(factor?.values['source']).toBe('development');
+    expect(risk.factors.find((f) => f.code === 'defect_history')?.values['days']).toBe(30);
+  });
+
+  it('validates weights, thresholds and windows', () => {
+    expect(riskConfigSchema.safeParse(DEFAULT_RISK_CONFIG).success).toBe(true);
+    const bad = (patch: object) =>
+      riskConfigSchema.safeParse({ ...DEFAULT_RISK_CONFIG, ...patch }).success;
+    expect(bad({ weights: { ...DEFAULT_RISK_CONFIG.weights, coverage: 11 } })).toBe(false);
+    expect(bad({ thresholds: { critical: 40, high: 45, medium: 20 } })).toBe(false);
+    expect(bad({ windows: { defectHistoryDays: 0, recentChangeDays: 14 } })).toBe(false);
+    expect(bad({ defaultProbability: 5 })).toBe(false);
+    expect(bad({ extra: 1 })).toBe(false);
+  });
+
+  it('defaults the trend window to 90 days', () => {
+    expect(riskTrendQuerySchema.parse({ projectId: 'p' }).days).toBe(90);
+    expect(riskTrendQuerySchema.safeParse({ projectId: 'p', days: 400 }).success).toBe(false);
   });
 });

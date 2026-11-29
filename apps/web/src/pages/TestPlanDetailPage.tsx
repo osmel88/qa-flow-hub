@@ -11,6 +11,7 @@ import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_PLAN_TONE } from './TestPlansPage';
 import { TestCyclesSection } from './TestCyclesSection';
 import { t } from '../i18n/i18n';
+import { ScopeRiskSection } from '../components/Risk';
 
 const ACTION_OF = {
   active: 'start',
@@ -356,6 +357,7 @@ export function TestPlanDetailPage(): React.JSX.Element {
               )}
             </section>
           )}
+          {projectId !== null && <ScopeRiskSection kind="plan" id={planId} projectId={projectId} />}
         </>
       )}
     </DataState>

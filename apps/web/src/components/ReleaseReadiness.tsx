@@ -265,6 +265,16 @@ export function ReadinessReport({ view }: { view: ReleaseReadinessView }): React
           k('releaseReadiness.convertedFindings', n(m.exploratory.convertedFindings)),
         ]}
       />
+
+      <h3>{t('releaseReadiness.risk')}</h3>
+      <Kpis
+        items={[
+          k('releaseReadiness.riskCritical', n(m.risk.critical)),
+          k('releaseReadiness.riskHigh', n(m.risk.high)),
+          k('releaseReadiness.riskUncovered', n(m.risk.uncovered)),
+          k('releaseReadiness.riskNotExecuted', n(m.risk.notExecuted)),
+        ]}
+      />
     </div>
   );
 }

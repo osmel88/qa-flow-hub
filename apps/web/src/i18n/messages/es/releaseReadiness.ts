@@ -37,6 +37,7 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
   'releaseReadiness.source.requirements': 'cobertura de requisitos',
   'releaseReadiness.source.flaky': 'detección de inestables',
   'releaseReadiness.source.exploratory': 'pruebas exploratorias',
+  'releaseReadiness.source.risk': 'pruebas basadas en riesgo',
   'releaseReadiness.reason.required_gate_failed':
     '{count, plural, one {Falló # puerta de calidad obligatoria} other {Fallaron # puertas de calidad obligatorias}}.',
   'releaseReadiness.reason.critical_defects_open':
@@ -73,6 +74,14 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
     '{count, plural, one {# sesión exploratoria no ha terminado} other {# sesiones exploratorias no han terminado}}.',
   'releaseReadiness.reason.findings_open':
     '{count, plural, one {# hallazgo exploratorio de tipo bug no tiene defecto} other {# hallazgos exploratorios de tipo bug no tienen defecto}}.',
+  'releaseReadiness.reason.critical_risk_uncovered':
+    '{count, plural, one {# elemento de riesgo crítico no tiene} other {# elementos de riesgo crítico no tienen}} casos de prueba.',
+  'releaseReadiness.reason.critical_risk_not_executed':
+    '{count, plural, one {# elemento de riesgo crítico no se ha ejecutado} other {# elementos de riesgo crítico no se han ejecutado}}.',
+  'releaseReadiness.reason.high_risk_uncovered':
+    '{count, plural, one {# elemento de riesgo alto no tiene} other {# elementos de riesgo alto no tienen}} casos de prueba.',
+  'releaseReadiness.reason.high_risk_not_executed':
+    '{count, plural, one {# elemento de riesgo alto no se ha ejecutado} other {# elementos de riesgo alto no se han ejecutado}}.',
   'releaseReadiness.reason.not_enough_verdicts':
     'Solo hay {count, plural, one {# veredicto} other {# veredictos}}; se necesitan al menos {min}.',
   'releaseReadiness.reason.all_checks_passed':
@@ -127,6 +136,11 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
   'releaseReadiness.confirmed': 'Confirmadas',
   'releaseReadiness.dismissed': 'Descartadas',
   'releaseReadiness.exploratory': 'Pruebas exploratorias',
+  'releaseReadiness.risk': 'Pruebas basadas en riesgo',
+  'releaseReadiness.riskCritical': 'Elementos de riesgo crítico',
+  'releaseReadiness.riskHigh': 'Elementos de riesgo alto',
+  'releaseReadiness.riskUncovered': 'Alto/crítico sin tests',
+  'releaseReadiness.riskNotExecuted': 'Alto/crítico sin ejecutar',
   'releaseReadiness.sessions': 'Sesiones',
   'releaseReadiness.incompleteSessions': 'Sin terminar',
   'releaseReadiness.findings': 'Hallazgos',

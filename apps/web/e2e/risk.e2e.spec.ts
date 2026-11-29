@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * Risk-based testing (S7-F9): the risk ranking lists a new requirement with
+ * its derived score, the requirement detail explains every factor, a manual
+ * level overrides the computed one, and the screens work in English and
+ * Spanish. The scoring and readiness rules are covered by the shared and
+ * integration suites.
+ */
+const unique = Date.now();
+const owner = {
+  email: `e2e-risk-owner-${unique}@example.com`,
+  password: 'Str0ngPassword!',
+  fullName: 'Risk Owner',
+};
+
+test('risk ranking, explainable factors and a manual override in EN/ES', async ({ page }) => {
+  await test.step('the owner sets up a project with one requirement', async () => {
+    await page.goto('/register');
+    await page.getByLabel('Full name').fill(owner.fullName);
+    await page.getByLabel('Email').fill(owner.email);
+    await page.getByLabel('Password', { exact: true }).fill(owner.password);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('heading', { name: 'Your organizations' })).toBeVisible();
+    await page.getByLabel('Name').fill(`Risk ${unique}`);
+    await page.getByLabel('Slug').fill(`risk-${unique}`);
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Projects' }).click();
+    await page.getByLabel('Name').fill('Risky');
+    await page.getByLabel('Key').fill('RSK');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page.getByRole('cell', { name: 'RSK', exact: true })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Requirements' }).click();
+    await page.getByLabel('Title').fill('Refunds reach the card');
+    await page.getByRole('button', { name: 'Create requirement' }).click();
+    await expect(page.getByRole('cell', { name: 'RSK-R-1' })).toBeVisible();
+  });
+
+  await test.step('the risk ranking derives a Medium P3 risk for an uncovered requirement', async () => {
+    await page.getByRole('link', { name: 'Risk', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Risk-based testing' })).toBeVisible();
+    const row = page.getByTestId('risk-RSK-R-1');
+    await expect(row).toContainText('Medium');
+    await expect(row).toContainText('25');
+    await expect(row).toContainText('P3');
+    await page.getByLabel('Minimum level').selectOption('high');
+    await expect(page.getByText('No items match these filters.')).toBeVisible();
+    await page.getByLabel('Minimum level').selectOption('');
+    await page.getByRole('link', { name: 'RSK-R-1 · Refunds reach the card' }).click();
+  });
+
+  await test.step('the requirement explains its factors and accepts a manual level', async () => {
+    const panel = page.getByRole('region', { name: 'Risk', exact: true });
+    await expect(
+      panel.getByText(/Score 25\/100 · priority P3 · computed level Medium/),
+    ).toBeVisible();
+    await expect(
+      panel.getByText('Impact 2/4 (from priority) × probability 2/4 (default).'),
+    ).toBeVisible();
+    await expect(panel.getByText('No test case covers it.')).toBeVisible();
+    await panel.getByLabel('Manual level').selectOption('critical');
+    await panel.getByLabel('Rationale').fill('Money movement');
+    await panel.getByRole('button', { name: 'Save risk' }).click();
+    await expect(panel.getByText('Level set manually to Critical. — Money movement')).toBeVisible();
+  });
+
+  await test.step('the same screens in Spanish', async () => {
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+    const panel = page.getByRole('region', { name: 'Riesgo', exact: true });
+    await expect(panel.getByText('Ningún caso de prueba lo cubre.')).toBeVisible();
+    await expect(panel.getByText(/Nivel fijado manualmente en Crítico/)).toBeVisible();
+    await page.getByRole('link', { name: 'Riesgo', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Pruebas basadas en riesgo' })).toBeVisible();
+    const row = page.getByTestId('risk-RSK-R-1');
+    await expect(row).toContainText('Crítico');
+    await expect(row).toContainText('P1');
+    await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
+  });
+});

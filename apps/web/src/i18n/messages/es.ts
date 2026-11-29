@@ -44,6 +44,7 @@ const core: Record<keyof typeof enCore, string> = {
   'nav.testRuns': 'Ejecuciones de prueba',
   'nav.exploratory': 'Pruebas exploratorias',
   'nav.flakyTests': 'Pruebas inestables',
+  'nav.risk': 'Riesgo',
   'nav.qaMetrics': 'Métricas de QA',
   'nav.defects': 'Defectos',
   'nav.traceability': 'Trazabilidad',

@@ -10,6 +10,7 @@ import { humanize } from '../components/status';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_CYCLE_TONE } from './TestCyclesSection';
 import { t } from '../i18n/i18n';
+import { ScopeRiskSection } from '../components/Risk';
 
 const ACTION_OF = {
   active: 'start',
@@ -293,6 +294,9 @@ export function TestCycleDetailPage(): React.JSX.Element {
                 </ul>
               )}
             </section>
+          )}
+          {projectId !== null && (
+            <ScopeRiskSection kind="cycle" id={cycleId} projectId={projectId} />
           )}
         </>
       )}

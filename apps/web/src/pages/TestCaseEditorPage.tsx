@@ -12,6 +12,7 @@ import { useProjectPermissions } from '../components/use-project-permissions';
 import { TestCaseHistory } from './TestCaseHistory';
 import { TestCaseParameters } from './TestCaseParameters';
 import { t } from '../i18n/i18n';
+import { RiskPanel } from '../components/Risk';
 
 interface DraftStep {
   action: string;
@@ -227,6 +228,10 @@ export function TestCaseEditorPage(): React.JSX.Element {
 
         {detail.data !== undefined && (
           <CoverageLinks side="test_case" entityId={caseId} projectId={detail.data.projectId} />
+        )}
+
+        {detail.data !== undefined && (
+          <RiskPanel type="test_case" id={caseId} projectId={detail.data.projectId} />
         )}
       </DataState>
     </>

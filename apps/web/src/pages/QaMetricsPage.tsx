@@ -23,6 +23,7 @@ import { t } from '../i18n/i18n';
 import { useProject } from '../project/project-context';
 import { NoProject } from './NoProject';
 import { FLAKY_TONE } from './FlakyTestsPage';
+import { RiskSummaryCard } from '../components/Risk';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -183,6 +184,7 @@ export function QaMetricsPage(): React.JSX.Element {
           {metrics.data !== undefined && <Metrics view={metrics.data} />}
         </DataState>
       )}
+      {enabled && <RiskSummaryCard projectId={projectId} />}
     </>
   );
 }

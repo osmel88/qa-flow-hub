@@ -18,6 +18,12 @@ function facts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
     requirements: { uncovered: [], notExecuted: [], failing: [] },
     flaky: [],
     exploratory: { incomplete: [], openFindings: [] },
+    risk: {
+      criticalUncovered: [],
+      criticalNotExecuted: [],
+      highUncovered: [],
+      highNotExecuted: [],
+    },
     ...overrides,
   };
 }
@@ -172,5 +178,53 @@ describe('decideReadiness', () => {
       }),
     );
     expect(outcome.decision).toBe('no_go');
+  });
+
+  describe('risk-based testing (S7-F9)', () => {
+    const item = (id: string) => ({ kind: 'test_case' as const, id, label: id });
+    const empty = {
+      criticalUncovered: [],
+      criticalNotExecuted: [],
+      highUncovered: [],
+      highNotExecuted: [],
+    };
+
+    it('blocks on a critical-risk item without coverage', () => {
+      const outcome = decideReadiness(
+        facts({ risk: { ...empty, criticalUncovered: [link('requirement', 'REQ-1')] } }),
+      );
+      expect(outcome.decision).toBe('no_go');
+      expect(outcome.blockers.map((r) => [r.code, r.source])).toEqual([
+        ['critical_risk_uncovered', 'risk'],
+      ]);
+    });
+
+    it('blocks on a critical-risk case without execution, even with few verdicts', () => {
+      const outcome = decideReadiness(
+        facts({
+          execution: { verdicts: 1, pending: 0, failed: 0, blocked: 0, failedRate: null },
+          risk: { ...empty, criticalNotExecuted: [item('TC-1')] },
+        }),
+      );
+      expect(outcome.decision).toBe('no_go');
+      expect(outcome.reasons[0]?.code).toBe('critical_risk_not_executed');
+    });
+
+    it('warns on high-risk items without coverage or execution', () => {
+      const outcome = decideReadiness(
+        facts({
+          risk: {
+            ...empty,
+            highUncovered: [link('requirement', 'REQ-2')],
+            highNotExecuted: [item('TC-2'), item('TC-3')],
+          },
+        }),
+      );
+      expect(outcome.decision).toBe('go_with_risks');
+      expect(outcome.warnings.map((r) => [r.code, r.count])).toEqual([
+        ['high_risk_uncovered', 1],
+        ['high_risk_not_executed', 2],
+      ]);
+    });
   });
 });

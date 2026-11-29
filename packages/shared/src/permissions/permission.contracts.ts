@@ -81,6 +81,7 @@ export const PERMISSIONS = [
   'quality_gates.override',
   'releases.approve',
   'releases.emergency_rollback',
+  'risk.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -319,6 +320,13 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
     description:
       'Roll an environment back skipping its quality gates and approvals (reason required)',
   },
+  {
+    permission: 'risk.manage',
+    module: 'analytics',
+    label: 'Manage risk',
+    description:
+      'Set impact, probability and a manual risk level on requirements, work items and test cases',
+  },
 ];
 
 export const PERMISSION_MODULE_LABELS: Record<PermissionModule, string> = {
@@ -373,6 +381,7 @@ const QA_LEAD: readonly Permission[] = [
   'test_design.write',
   'test_design.import',
   'testruns.create',
+  'risk.manage',
 ];
 
 const PROJECT_MANAGER: readonly Permission[] = [

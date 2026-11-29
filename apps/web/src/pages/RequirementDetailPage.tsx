@@ -17,6 +17,7 @@ import { humanize, toneFor } from '../components/status';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { WORK_ITEM_TONE } from './WorkItemsPage';
 import { t } from '../i18n/i18n';
+import { RiskPanel } from '../components/Risk';
 
 /** A requirement and the work items that implement it (S4-F4). */
 export function RequirementDetailPage(): React.JSX.Element {
@@ -57,6 +58,11 @@ export function RequirementDetailPage(): React.JSX.Element {
             )}
           </section>
           <ManageRequirement requirement={requirement.data} />
+          <RiskPanel
+            type="requirement"
+            id={requirement.data.id}
+            projectId={requirement.data.projectId}
+          />
           <ImplementingWorkItems
             requirementId={requirement.data.id}
             projectId={requirement.data.projectId}

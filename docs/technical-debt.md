@@ -1559,3 +1559,24 @@ The S7-F7 dashboard computes everything on read. Known limits:
 - **No history.** The report is recomputed on every read; a snapshot at
   release time ("what did readiness say when we shipped?") would need storage.
 - **The printable view is the export.** There is no server-side PDF.
+
+## 73. Risk-based testing: what the first version leaves
+
+- **Weights and thresholds are global constants** (`RISK_FACTOR_MAX`,
+  `RISK_LEVEL_THRESHOLDS`, 90-day defect window, 14-day change window).
+  Per-project tuning would need a settings table and a migration.
+- **"Recent change" uses the item's `updatedAt`.** Commits, pull requests
+  and test case versions are not considered, and any edit (even a typo)
+  counts; a freshly created item always gets the 5 points.
+- **Computed on every read for the whole project.** Fine for hundreds of
+  items; thousands would need caching or an incremental snapshot.
+- **No history.** Score trends over time and "risk at release time" are not
+  stored.
+- **Work items inherit risk only through requirements.** A work item with
+  test cases linked directly (without a requirement) counts as uncovered.
+- **Defect severities in factor texts are not localized** (the raw enum,
+  e.g. `major`, is shown in both languages).
+- **Plan/cycle views list uncovered high-risk requirements of the whole
+  project,** not only those in the plan's scope, because plans do not link
+  requirements directly.
+- **No bulk editing** of risk inputs; each item is assessed one by one.

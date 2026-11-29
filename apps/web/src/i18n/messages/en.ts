@@ -47,6 +47,7 @@ export const core = {
   'nav.testRuns': 'Test runs',
   'nav.exploratory': 'Exploratory testing',
   'nav.flakyTests': 'Flaky tests',
+  'nav.risk': 'Risk',
   'nav.qaMetrics': 'QA metrics',
   'nav.defects': 'Defects',
   'nav.traceability': 'Traceability',

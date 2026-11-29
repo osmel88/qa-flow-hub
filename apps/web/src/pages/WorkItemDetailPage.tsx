@@ -29,6 +29,7 @@ import { rollupText } from './HierarchyPage';
 import { WORK_ITEM_TONE, parseLabels } from './WorkItemsPage';
 import { DeploymentsOf } from './DeploymentsPage';
 import { t } from '../i18n/i18n';
+import { RiskPanel } from '../components/Risk';
 
 interface Draft {
   title: string;
@@ -363,6 +364,7 @@ function WorkItemEditor({
           </ul>
         )}
       </section>
+      <RiskPanel type="work_item" id={item.id} projectId={item.projectId} />
     </>
   );
 }

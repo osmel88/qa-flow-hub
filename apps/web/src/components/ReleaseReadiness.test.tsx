@@ -78,6 +78,7 @@ const view = (overrides: Partial<ReleaseReadinessView> = {}): ReleaseReadinessVi
         openFindings: 0,
         convertedFindings: 0,
       },
+      risk: { high: 0, critical: 0, uncovered: 0, notExecuted: 0 },
     },
     thresholds: { minVerdicts: 5, maxFailedRate: 10 },
     computedAt: '2026-11-23T10:00:00.000Z',

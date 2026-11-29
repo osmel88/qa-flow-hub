@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
 import { FlakyService } from '../flaky/flaky.service';
+import { RiskService } from '../risk/risk.service';
 import { TestCyclesService } from '../test-plans/test-cycles.service';
 import { TestPlansService } from '../test-plans/test-plans.service';
 import { QualityGatesService } from './quality-gates.service';
@@ -43,6 +44,7 @@ export class ReleaseReadinessService {
     private readonly plans: TestPlansService,
     private readonly cycles: TestCyclesService,
     private readonly flaky: FlakyService,
+    private readonly risk: RiskService,
     private readonly readiness: ReleaseReadinessRepository,
     private readonly prisma: PrismaService,
   ) {}
@@ -150,6 +152,8 @@ export class ReleaseReadinessService {
       result: e.result,
     }));
 
+    const risk = await this.risk.releaseFacts(release.projectId, releaseId, trace.rows, data.cases);
+
     const facts: ReadinessFacts = {
       gates: gateRows,
       execution: {
@@ -165,6 +169,7 @@ export class ReleaseReadinessService {
       requirements: { uncovered, notExecuted, failing },
       flaky: risky,
       exploratory: { incomplete: incompleteSessions, openFindings },
+      risk: risk.facts,
     };
     const outcome = decideReadiness(facts);
     const total = trace.rows.length;
@@ -221,6 +226,7 @@ export class ReleaseReadinessService {
           openFindings: openFindings.length,
           convertedFindings: findings.filter((f) => f.defectId !== null).length,
         },
+        risk: risk.metrics,
       },
       thresholds: { minVerdicts: READINESS_MIN_VERDICTS, maxFailedRate: READINESS_MAX_FAILED_RATE },
       computedAt: new Date().toISOString(),

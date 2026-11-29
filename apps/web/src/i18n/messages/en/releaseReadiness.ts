@@ -34,6 +34,7 @@ export const releaseReadiness = {
   'releaseReadiness.source.requirements': 'requirements coverage',
   'releaseReadiness.source.flaky': 'flaky detection',
   'releaseReadiness.source.exploratory': 'exploratory testing',
+  'releaseReadiness.source.risk': 'risk-based testing',
   'releaseReadiness.reason.required_gate_failed':
     '{count, plural, one {# required quality gate failed} other {# required quality gates failed}}.',
   'releaseReadiness.reason.critical_defects_open':
@@ -70,6 +71,14 @@ export const releaseReadiness = {
     '{count, plural, one {# exploratory session is} other {# exploratory sessions are}} not finished.',
   'releaseReadiness.reason.findings_open':
     '{count, plural, one {# exploratory bug finding has} other {# exploratory bug findings have}} no defect yet.',
+  'releaseReadiness.reason.critical_risk_uncovered':
+    '{count, plural, one {# critical-risk item has} other {# critical-risk items have}} no test case.',
+  'releaseReadiness.reason.critical_risk_not_executed':
+    '{count, plural, one {# critical-risk item was} other {# critical-risk items were}} not executed.',
+  'releaseReadiness.reason.high_risk_uncovered':
+    '{count, plural, one {# high-risk item has} other {# high-risk items have}} no test case.',
+  'releaseReadiness.reason.high_risk_not_executed':
+    '{count, plural, one {# high-risk item was} other {# high-risk items were}} not executed.',
   'releaseReadiness.reason.not_enough_verdicts':
     'Only {count, plural, one {# verdict} other {# verdicts}} recorded; at least {min} are needed.',
   'releaseReadiness.reason.all_checks_passed':
@@ -124,6 +133,11 @@ export const releaseReadiness = {
   'releaseReadiness.confirmed': 'Confirmed',
   'releaseReadiness.dismissed': 'Dismissed',
   'releaseReadiness.exploratory': 'Exploratory testing',
+  'releaseReadiness.risk': 'Risk-based testing',
+  'releaseReadiness.riskCritical': 'Critical-risk items',
+  'releaseReadiness.riskHigh': 'High-risk items',
+  'releaseReadiness.riskUncovered': 'High/critical without tests',
+  'releaseReadiness.riskNotExecuted': 'High/critical not executed',
   'releaseReadiness.sessions': 'Sessions',
   'releaseReadiness.incompleteSessions': 'Not finished',
   'releaseReadiness.findings': 'Findings',

@@ -225,6 +225,12 @@ import type {
   ImportJobView,
   ImportLimitsView,
   MembershipView,
+  ListRiskQuery,
+  RiskEntityType,
+  RiskSummaryView,
+  RiskView,
+  ScopeRiskView,
+  UpdateRiskAssessmentInput,
 } from '@qa-flow-hub/shared';
 import { apiFetch, apiFetchBlob, query } from './http-client';
 
@@ -1101,6 +1107,17 @@ export const exploratoryApi = {
 export const qaMetricsApi = {
   get: (projectId: string, params: Partial<Record<keyof QaMetricsQuery, string>>) =>
     apiFetch<QaMetricsView>(`/projects/${projectId}/qa-metrics${query(params)}`),
+};
+
+export const riskApi = {
+  list: (params: Partial<ListRiskQuery> & { projectId: string }) =>
+    apiFetch<Paginated<RiskView>>(`/risk${query({ pageSize: 100, ...params })}`),
+  summary: (projectId: string) => apiFetch<RiskSummaryView>(`/risk/summary${query({ projectId })}`),
+  get: (type: RiskEntityType, id: string) => apiFetch<RiskView>(`/risk/${type}/${id}`),
+  update: (type: RiskEntityType, id: string, body: UpdateRiskAssessmentInput) =>
+    apiFetch<RiskView>(`/risk/${type}/${id}`, { method: 'PUT', body }),
+  plan: (id: string) => apiFetch<ScopeRiskView>(`/risk/test-plans/${id}`),
+  cycle: (id: string) => apiFetch<ScopeRiskView>(`/risk/test-cycles/${id}`),
 };
 
 export const flakyApi = {

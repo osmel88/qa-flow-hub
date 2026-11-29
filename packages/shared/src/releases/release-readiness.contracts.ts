@@ -28,6 +28,7 @@ export const READINESS_SOURCES = [
   'requirements',
   'flaky',
   'exploratory',
+  'risk',
 ] as const;
 export type ReadinessSource = (typeof READINESS_SOURCES)[number];
 
@@ -50,6 +51,10 @@ export const READINESS_REASON_CODES = [
   'plan_incomplete',
   'exploratory_incomplete',
   'findings_open',
+  'critical_risk_uncovered',
+  'critical_risk_not_executed',
+  'high_risk_uncovered',
+  'high_risk_not_executed',
   'not_enough_verdicts',
   'all_checks_passed',
 ] as const;
@@ -62,6 +67,7 @@ export type ReadinessLinkKind =
   | 'test_plan'
   | 'requirement'
   | 'test_case'
+  | 'work_item'
   | 'exploratory_session'
   | 'exploratory_finding';
 
@@ -103,6 +109,17 @@ export interface ReadinessFacts {
   /** Cases of the release whose effective flaky status is flaky, suspect or failing. */
   flaky: Array<ReadinessLink & { status: FlakyStatus }>;
   exploratory: { incomplete: ReadinessLink[]; openFindings: ReadinessLink[] };
+  /**
+   * Risk-based testing (S7-F9): critical items are blockers, high items warnings.
+   * Uncovered = release requirements/work items without a linked case;
+   * not executed = release cases (or their requirements) without an executed result.
+   */
+  risk: {
+    criticalUncovered: ReadinessLink[];
+    criticalNotExecuted: ReadinessLink[];
+    highUncovered: ReadinessLink[];
+    highNotExecuted: ReadinessLink[];
+  };
 }
 
 export interface ReadinessOutcome {
@@ -303,6 +320,42 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     `${n(facts.exploratory.openFindings.length, 'exploratory finding has', 'exploratory findings have')} no defect yet.`,
   );
 
+  const { risk } = facts;
+  if (risk.criticalUncovered.length > 0) {
+    blockers.push(
+      reason(
+        'blocker',
+        'critical_risk_uncovered',
+        'risk',
+        risk.criticalUncovered,
+        `${n(risk.criticalUncovered.length, 'critical-risk item has', 'critical-risk items have')} no test case.`,
+      ),
+    );
+  }
+  if (risk.criticalNotExecuted.length > 0) {
+    blockers.push(
+      reason(
+        'blocker',
+        'critical_risk_not_executed',
+        'risk',
+        risk.criticalNotExecuted,
+        `${n(risk.criticalNotExecuted.length, 'critical-risk item was', 'critical-risk items were')} not executed.`,
+      ),
+    );
+  }
+  warn(
+    'high_risk_uncovered',
+    'risk',
+    risk.highUncovered,
+    `${n(risk.highUncovered.length, 'high-risk item has', 'high-risk items have')} no test case.`,
+  );
+  warn(
+    'high_risk_not_executed',
+    'risk',
+    risk.highNotExecuted,
+    `${n(risk.highNotExecuted.length, 'high-risk item was', 'high-risk items were')} not executed.`,
+  );
+
   if (blockers.length > 0) {
     return { decision: 'no_go', reasons: blockers, blockers, warnings };
   }
@@ -389,6 +442,13 @@ export interface ReleaseReadinessView {
       findings: number;
       openFindings: number;
       convertedFindings: number;
+    };
+    risk: {
+      /** Release items (requirements, work items, cases) by effective risk level. */
+      high: number;
+      critical: number;
+      uncovered: number;
+      notExecuted: number;
     };
   };
   thresholds: { minVerdicts: number; maxFailedRate: number };

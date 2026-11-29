@@ -419,3 +419,101 @@ warnings) using the existing print toolbar.
 - E2E: `release-readiness.e2e.spec.ts`.
 
 No migration, no new environment variable.
+
+## S7-F9 — Risk-Based Testing
+
+**Goal:** give requirements, work items and test cases an explainable risk
+score so QA executes the riskiest items first, and surface high/critical items
+that have no tests or were not executed — in plans, cycles, QA metrics and
+release readiness.
+
+### Scope
+
+- Manual inputs per item: impact (1–4), probability (1–4), manual level
+  (`low`, `medium`, `high`, `critical`) and a rationale. Stored in
+  `risk_assessments` (one row per project + entity type + entity id; RLS,
+  no DELETE grant for `qaflow_app`). The score itself is never stored.
+- Derived factors from data that already exists: priority (default impact),
+  defect history, open defect severity, test coverage, latest results,
+  flaky/suspect status (S7-F6, manual marks respected) and recent change.
+- Testing priority `P1`–`P4` derived from the effective level.
+- Filters (`entityType`, exact `level`, `minLevel`, `priority`, `q`) and sort
+  (`score` or `key`, `asc`/`desc`).
+- Integration: Requirement, Work Item and Test Case detail panels, a `/risk`
+  ranking page, Test Plan and Test Cycle risk coverage, QA Metrics summary,
+  Release Readiness reasons and metrics.
+
+### Score (`computeRisk()` in `packages/shared/src/risk/risk.contracts.ts`)
+
+Deterministic and capped at 100. Every factor returns `points`, `max`, the
+raw `values` and an English `reason`; the Web translates from `code` +
+`values`.
+
+| Factor (`code`)        | Max | Rule                                                                                                                   |
+| ---------------------- | --: | ---------------------------------------------------------------------------------------------------------------------- |
+| `impact_probability`   |  40 | `round(impact × probability / 16 × 40)`; impact defaults from priority (low 1 … critical 4), probability defaults to 2 |
+| `defect_history`       |  10 | `min(defects raised in the last 90 days, 5) × 2`                                                                       |
+| `open_defect_severity` |  15 | worst open defect (`open`, `triaged`, `in_progress`, `reopened`): blocker/critical 15, major 8, minor 3, trivial 1     |
+| `coverage`             |  10 | requirement or work item with no linked test case: 10 (never for a test case)                                          |
+| `recent_results`       |  10 | any latest result `failed`: 10; else any `blocked`: 5                                                                  |
+| `flaky`                |  10 | any linked case `flaky`/`failing`: 10; else any `suspect`: 5                                                           |
+| `recent_change`        |   5 | item updated in the last 14 days: 5                                                                                    |
+
+Defects, results and flaky status come from the item's linked cases: a test
+case uses itself, a requirement its traceability links, a work item the cases
+of the requirements it implements.
+
+**Level:** score ≥ 70 `critical`, ≥ 45 `high`, ≥ 20 `medium`, else `low`.
+A manual level replaces the effective `level` and `priority` but never the
+score or `computedLevel`, so both stay visible.
+
+**Priority:** critical `P1`, high `P2`, medium `P3`, low `P4`.
+
+### API
+
+Reads need `analytics.read`; writes need the new `risk.manage` (QA lead and
+above by default; project overrides apply). Every route is project-scoped:
+the project comes from the entity, plan or cycle, never from the client
+(except `projectId` on the list/summary, which goes through
+`ProjectAccessService`).
+
+| Route                                    | Purpose                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/v1/risk?projectId=…`           | Paginated ranking with filters and sort                                |
+| `GET /api/v1/risk/summary?projectId=…`   | Counts by type and level, uncovered and unexecuted high/critical items |
+| `GET /api/v1/risk/:entityType/:entityId` | Score, levels, priority, factors, assessment                           |
+| `PUT /api/v1/risk/:entityType/:entityId` | Upsert manual inputs (audited `create`/`update`)                       |
+| `GET /api/v1/risk/test-plans/:id`        | Plan cases by score, high/critical coverage, gaps                      |
+| `GET /api/v1/risk/test-cycles/:id`       | Same for a cycle (frozen scope)                                        |
+
+### Release Readiness rules
+
+Items considered: requirements of the release traceability, work items
+assigned to the release and cases of the release runs. "Uncovered" means a
+requirement/work item with no linked case; "not executed" means a requirement
+whose linked cases are all `untested` in the release, or a release case still
+`untested`. The effective level (manual override included) decides.
+
+| Code                         | Severity | Condition                        |
+| ---------------------------- | -------- | -------------------------------- |
+| `critical_risk_uncovered`    | blocker  | a critical item has no test case |
+| `critical_risk_not_executed` | blocker  | a critical item was not executed |
+| `high_risk_uncovered`        | warning  | a high item has no test case     |
+| `high_risk_not_executed`     | warning  | a high item was not executed     |
+
+Blockers keep their precedence (they win even with fewer than 5 verdicts).
+The readiness metrics gain `risk: { high, critical, uncovered, notExecuted }`.
+
+### Tests
+
+- Shared: `risk.contracts.test.ts` (every factor, thresholds, override,
+  determinism, schemas) and new readiness cases.
+- Integration: `risk.int-spec.ts` (score and factors, propagation to work
+  items, filters/sort, manual override + audit + `risk.manage`, no DELETE
+  under RLS, plan/cycle coverage, summary, readiness warning/blocker, other
+  tenant/project, revoked `analytics.read`).
+- Web: `Risk.test.tsx` (factors EN/ES, override, read-only viewer, scope
+  coverage, list filters).
+- E2E: `risk.e2e.spec.ts` (ranking, factors, override, EN/ES).
+
+Migration: `20270509100000_risk_based_testing`. No new environment variable.

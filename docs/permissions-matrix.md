@@ -173,6 +173,7 @@ Rules that hold even for an owner:
 | `project.manage`       |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
 | `notifications.manage` |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
 | `analytics.read`       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| `risk.manage`          |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
 | `test_design.import`   |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
 | `data.export`          |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
 | `api_keys.manage`      |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
@@ -362,3 +363,13 @@ The dashboard reuses the plan and cycle progress services, which check the
 route permission of the current request (`analytics.read`), so a member with
 `analytics.read` but without `testruns.read` still sees the aggregates (never
 the individual cases or results).
+
+## Risk-based testing (S7-F9)
+
+| Action                                                                    | Permission       |
+| ------------------------------------------------------------------------- | ---------------- |
+| View risk scores, the ranking, summary and plan/cycle risk (`GET /risk…`) | `analytics.read` |
+| Set impact, probability, manual level and rationale (`PUT /risk/…`)       | `risk.manage`    |
+
+Every route resolves the project from the entity, plan or cycle; another
+organization or a hidden project answers 404, a project-level revoke 403.

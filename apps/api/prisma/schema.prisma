@@ -346,6 +346,7 @@ model User {
 
   ownedExploratorySessions ExploratorySession[] @relation("ExploratorySessionOwner")
   flakyMarks               TestCaseFlakyMark[]  @relation("TestCaseFlakyMarkAuthor")
+  riskAssessments          RiskAssessment[]     @relation("RiskAssessmentAuthor")
 
   @@index([deletedAt])
   @@map("users")
@@ -514,6 +515,7 @@ model Organization {
 
   exploratorySessions ExploratorySession[]
   flakyMarks          TestCaseFlakyMark[]
+  riskAssessments     RiskAssessment[]
 
   @@index([deletedAt])
   @@map("organizations")
@@ -638,6 +640,7 @@ model Project {
 
   exploratorySessions ExploratorySession[]
   flakyMarks          TestCaseFlakyMark[]
+  riskAssessments     RiskAssessment[]
 
   @@unique([organizationId, key])
   @@index([organizationId, status])
@@ -2533,4 +2536,32 @@ model TestCaseFlakyMark {
 
   @@index([organizationId, projectId, testCaseId, createdAt])
   @@map("test_case_flaky_marks")
+}
+
+/// S7-F9: manual risk inputs of a requirement, work item or test case. The score is derived on read.
+model RiskAssessment {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String
+  /// `requirement`, `work_item` or `test_case`.
+  entityType     String
+  entityId       String
+  /// 1–4; null means "derive from priority".
+  impact         Int?     @db.SmallInt
+  /// 1–4; null means the default (2).
+  probability    Int?     @db.SmallInt
+  /// `low`, `medium`, `high` or `critical`; overrides the computed level.
+  manualLevel    String?
+  rationale      String?
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  updatedBy    User?        @relation("RiskAssessmentAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, entityType, entityId])
+  @@index([organizationId, projectId])
+  @@map("risk_assessments")
 }

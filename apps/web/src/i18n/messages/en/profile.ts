@@ -14,6 +14,9 @@ export const profile = {
   'profile.importantStatusChanges': 'Important status changes',
   'profile.whenADefectYouReported':
     'When a defect you reported or own is resolved, closed, rejected or reopened.',
+  'profile.testCaseReviews': 'Test case reviews',
+  'profile.whenAReviewConcernsYou':
+    'When you are asked to review a test case, or a case you submitted or wrote is approved or needs changes.',
   'profile.couldNotSaveThePreference': 'Could not save the preference.',
   'profile.notificationPreferences': 'Notification preferences',
   'profile.theseApplyToYourAccount':

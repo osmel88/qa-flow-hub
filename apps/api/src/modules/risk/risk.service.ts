@@ -14,6 +14,7 @@ import {
   RiskEntityType,
   RiskHistoryView,
   RiskLevel,
+  RiskReviewSignal,
   RiskSettingsView,
   RiskSummaryView,
   RiskTrendPoint,
@@ -251,6 +252,7 @@ export class RiskService {
   ): Promise<{
     facts: ReadinessFacts['risk'];
     metrics: { high: number; critical: number; uncovered: number; notExecuted: number };
+    review: NonNullable<ReadinessFacts['review']> & { approved: number };
   }> {
     const { byKey } = await this.evaluate(projectId);
     const workItemIds = await this.risk.releaseWorkItemIds(projectId, releaseId);
@@ -284,8 +286,20 @@ export class RiskService {
       highUncovered: pick('high', 'uncovered'),
       highNotExecuted: pick('high', 'notExecuted'),
     };
+    const caseViews = cases.flatMap((row) => {
+      const view = byKey.get(viewKey('test_case', row.testCaseId));
+      return view?.review === undefined ? [] : [view];
+    });
+    const notApproved = caseViews.filter((view) => view.review?.approved === false);
     return {
       facts,
+      review: {
+        approved: caseViews.length - notApproved.length,
+        notApproved: notApproved.map(readinessLink),
+        highRiskNotApproved: notApproved
+          .filter((view) => view.review?.operational === true)
+          .map(readinessLink),
+      },
       metrics: {
         high: items.filter((item) => item.view.level === 'high').length,
         critical: items.filter((item) => item.view.level === 'critical').length,
@@ -407,6 +421,16 @@ export class RiskService {
           updatedBy: assessment?.updatedBy ?? null,
         },
         linkedCases: facts.length,
+        ...(type === 'test_case' && row.reviewStatus !== undefined && row.version !== undefined
+          ? {
+              review: reviewSignal(
+                row.reviewStatus,
+                row.version,
+                row.approvedVersion ?? null,
+                evaluation.level,
+              ),
+            }
+          : {}),
       });
     };
     for (const row of requirements) build('requirement', row, casesOfRequirement.get(row.id) ?? []);
@@ -709,4 +733,26 @@ function contentDiffers(before: Prisma.JsonValue, after: Prisma.JsonValue, field
   return fields.some(
     (field) => JSON.stringify(a[field] ?? null) !== JSON.stringify(b[field] ?? null),
   );
+}
+
+/**
+ * Review state of a test case as a 0-point risk signal (S7-F10 debt): it never
+ * changes the score; `operational` marks a high/critical case without an
+ * approval of its current version.
+ */
+function reviewSignal(
+  reviewStatus: RiskReviewSignal['reviewStatus'],
+  currentVersion: number,
+  approvedVersion: number | null,
+  level: RiskLevel,
+): RiskReviewSignal {
+  const approved = reviewStatus === 'approved' && approvedVersion === currentVersion;
+  return {
+    reviewStatus,
+    currentVersion,
+    approvedVersion,
+    approved,
+    outdated: approvedVersion !== null && approvedVersion < currentVersion,
+    operational: !approved && isHighRisk(level),
+  };
 }

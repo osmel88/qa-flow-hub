@@ -22,6 +22,7 @@ const KEYS: Partial<Record<ApiErrorCode, MessageKey>> = {
   VALIDATION_ERROR: 'apiError.VALIDATION_ERROR',
   QUALITY_GATE_FAILED: 'apiError.QUALITY_GATE_FAILED',
   APPROVAL_REQUIRED: 'apiError.APPROVAL_REQUIRED',
+  TEST_CASE_NOT_APPROVED: 'apiError.TEST_CASE_NOT_APPROVED',
   RATE_LIMITED: 'apiError.RATE_LIMITED',
   PLAN_LIMIT_REACHED: 'apiError.PLAN_LIMIT_REACHED',
   INTEGRATION_NOT_CONFIGURED: 'apiError.INTEGRATION_NOT_CONFIGURED',
@@ -44,9 +45,19 @@ const KEYS: Partial<Record<ApiErrorCode, MessageKey>> = {
  * other language shows the catalog text of the code, and an unknown code a
  * generic line; the server message stays on the error for debugging.
  */
-export function apiErrorMessage(code: string, serverMessage: string): string {
+export function apiErrorMessage(
+  code: string,
+  serverMessage: string,
+  details?: ReadonlyArray<{ path: string }>,
+): string {
   if (currentLocale() === DEFAULT_LOCALE && serverMessage !== '') {
     return serverMessage;
+  }
+  // The refused cases are named by key, so every language can list them.
+  if (code === 'TEST_CASE_NOT_APPROVED') {
+    return t('apiError.TEST_CASE_NOT_APPROVED', {
+      cases: (details ?? []).map((detail) => detail.path).join(', '),
+    });
   }
   return t(KEYS[code as ApiErrorCode] ?? 'apiError.unknown');
 }

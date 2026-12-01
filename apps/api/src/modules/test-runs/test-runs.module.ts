@@ -1,3 +1,4 @@
+import { TestCaseReviewPolicyModule } from '../test-design/test-case-review-policy.module';
 import { Module } from '@nestjs/common';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { ProjectsModule } from '../projects/projects.module';
@@ -8,7 +9,13 @@ import { TestRunsRepository } from './test-runs.repository';
 import { TestRunsService } from './test-runs.service';
 
 @Module({
-  imports: [ProjectsModule, OrganizationsModule, TraceabilityLinksModule, ReleasesModule],
+  imports: [
+    TestCaseReviewPolicyModule,
+    ProjectsModule,
+    OrganizationsModule,
+    TraceabilityLinksModule,
+    ReleasesModule,
+  ],
   controllers: [TestRunsController],
   providers: [TestRunsService, TestRunsRepository],
   exports: [TestRunsService, TestRunsRepository],

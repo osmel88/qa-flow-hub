@@ -17,6 +17,9 @@ export const profile: Partial<Record<keyof typeof source, string>> = {
   'profile.importantStatusChanges': 'Cambios de estado importantes',
   'profile.whenADefectYouReported':
     'Cuando un defecto que reportaste o del que eres responsable se resuelve, se cierra, se rechaza o se reabre.',
+  'profile.testCaseReviews': 'Revisiones de casos de prueba',
+  'profile.whenAReviewConcernsYou':
+    'Cuando te piden revisar un caso de prueba, o un caso que enviaste o escribiste se aprueba o necesita cambios.',
   'profile.couldNotSaveThePreference': 'No se pudo guardar la preferencia.',
   'profile.notificationPreferences': 'Preferencias de notificación',
   'profile.theseApplyToYourAccount':

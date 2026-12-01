@@ -86,6 +86,18 @@ export interface TestRunFailedVars {
   runUrl: string;
 }
 
+/** Test case review notifications (S7-F10 debt); one shape for the three types. */
+export interface TestCaseReviewVars {
+  recipientName: string;
+  actorName: string;
+  organizationName: string;
+  projectName: string;
+  caseTitle: string;
+  version: number;
+  comment: string;
+  caseUrl: string;
+}
+
 export interface EmailTemplateVars {
   organization_invitation: OrganizationInvitationVars;
   password_changed: PasswordChangedVars;
@@ -94,6 +106,9 @@ export interface EmailTemplateVars {
   defect_assignment: DefectAssignmentVars;
   defect_status_changed: DefectStatusChangedVars;
   test_run_failed: TestRunFailedVars;
+  test_case_review_requested: TestCaseReviewVars;
+  test_case_review_changes_requested: TestCaseReviewVars;
+  test_case_review_approved: TestCaseReviewVars;
 }
 
 /**
@@ -108,6 +123,9 @@ export const TEMPLATE_KEYS: Record<NotificationType, string> = {
   defect_assignment: 'defect_assignment.v1',
   defect_status_changed: 'defect_status_changed.v1',
   test_run_failed: 'test_run_failed.v1',
+  test_case_review_requested: 'test_case_review_requested.v1',
+  test_case_review_changes_requested: 'test_case_review_changes_requested.v1',
+  test_case_review_approved: 'test_case_review_approved.v1',
 };
 
 const PRODUCT = 'qa-flow-hub';
@@ -293,6 +311,56 @@ export const emailTemplates: {
           `${vars.completedByName} completed the test run "${vars.runName}" in ${vars.organizationName} / ${vars.projectName}: ${vars.failedCases} of ${vars.totalCases} cases failed${blocked}.`,
         ],
         action: { label: 'Open test run', url: vars.runUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  test_case_review_requested: (vars) => {
+    const subject = `[${vars.projectName}] Review requested: ${vars.caseTitle} (version ${vars.version})`;
+    return {
+      subject,
+      ...layout({
+        title: 'Test case review requested',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `${vars.actorName} asked you to review version ${vars.version} of the test case "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName}.`,
+          ...(vars.comment === '' ? [] : [`Note: ${vars.comment}`]),
+        ],
+        action: { label: 'Open test case', url: vars.caseUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  test_case_review_changes_requested: (vars) => {
+    const subject = `[${vars.projectName}] Changes requested: ${vars.caseTitle} (version ${vars.version})`;
+    return {
+      subject,
+      ...layout({
+        title: 'Changes requested on a test case',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `${vars.actorName} requested changes on version ${vars.version} of the test case "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName}.`,
+          ...(vars.comment === '' ? [] : [`Comment: ${vars.comment}`]),
+        ],
+        action: { label: 'Open test case', url: vars.caseUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  test_case_review_approved: (vars) => {
+    const subject = `[${vars.projectName}] Approved: ${vars.caseTitle} (version ${vars.version})`;
+    return {
+      subject,
+      ...layout({
+        title: 'Test case approved',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `Version ${vars.version} of the test case "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName} is approved; ${vars.actorName} gave the closing approval.`,
+        ],
+        action: { label: 'Open test case', url: vars.caseUrl },
         footer: NO_REPLY,
       }),
     };

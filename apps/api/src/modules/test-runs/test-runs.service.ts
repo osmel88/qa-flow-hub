@@ -39,6 +39,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { ReleasesService } from '../releases/releases.service';
 import { TraceabilityLinksRepository } from '../traceability/traceability-links.repository';
+import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { TestRunsRepository } from './test-runs.repository';
 
 const RUN_TRANSITIONS: Record<string, string[]> = {
@@ -61,6 +62,7 @@ export class TestRunsService {
     private readonly audit: AuditService,
     private readonly events: DomainEventsPublisher,
     private readonly releases: ReleasesService,
+    private readonly reviewPolicy: TestCaseReviewPolicyService,
   ) {}
 
   // --- Runs ----------------------------------------------------------------
@@ -202,6 +204,11 @@ export class TestRunsService {
     const allowed = RUN_TRANSITIONS[run.status] ?? [];
     if (!allowed.includes(target)) {
       throw new ConflictError(`A run cannot move from ${run.status} to ${target}`, { allowed });
+    }
+    if (target === 'in_progress') {
+      await this.prisma.runInTransaction((tx) =>
+        this.reviewPolicy.assertRunApproved(run.projectId, id, 'starting the run', tx),
+      );
     }
 
     const updated = await this.runs.update(id, {
@@ -501,6 +508,14 @@ export class TestRunsService {
       (await this.runs.listCaseIdsInRun(run.id, tx)).map((row) => row.testCaseId),
     );
     const fresh = cases.filter((testCase) => !existing.has(testCase.id));
+    if (await this.reviewPolicy.runIsControlled(run.id, tx)) {
+      await this.reviewPolicy.assertApproved(
+        run.projectId,
+        fresh.map((testCase) => testCase.id),
+        'adding them to a run of a plan',
+        tx,
+      );
+    }
     const offset = await this.runs.maxPosition(run.id, tx);
 
     return this.runs.addRunCases(

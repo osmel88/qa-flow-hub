@@ -7,7 +7,7 @@ import { testCyclesApi, testRunsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize } from '../components/status';
-import { ReviewBadge } from '../components/TestCaseReview';
+import { ReviewBadge, ReviewScopeNotice } from '../components/TestCaseReview';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_CYCLE_TONE } from './TestCyclesSection';
 import { t } from '../i18n/i18n';
@@ -235,6 +235,7 @@ export function TestCycleDetailPage(): React.JSX.Element {
           {stats !== undefined && (
             <section className="card" aria-labelledby="cycle-progress">
               <h2 id="cycle-progress">{t('testCycleDetail.progress')}</h2>
+              <ReviewScopeNotice projectId={data.projectId} cases={stats.cases} />
               <ul aria-label={t('testCycleDetail.cycleMetrics')}>
                 <li data-testid="cycle-completion">
                   {t('testCycleDetail.completion')} {stats.completion}%

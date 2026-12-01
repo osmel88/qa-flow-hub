@@ -29,6 +29,7 @@ export const READINESS_SOURCES = [
   'flaky',
   'exploratory',
   'risk',
+  'review',
 ] as const;
 export type ReadinessSource = (typeof READINESS_SOURCES)[number];
 
@@ -55,6 +56,8 @@ export const READINESS_REASON_CODES = [
   'critical_risk_not_executed',
   'high_risk_uncovered',
   'high_risk_not_executed',
+  'cases_not_approved',
+  'high_risk_not_approved',
   'not_enough_verdicts',
   'all_checks_passed',
 ] as const;
@@ -119,6 +122,15 @@ export interface ReadinessFacts {
     criticalNotExecuted: ReadinessLink[];
     highUncovered: ReadinessLink[];
     highNotExecuted: ReadinessLink[];
+  };
+  /**
+   * Test case review (S7-F10 debt). Only present when the project requires
+   * review: release cases not approved at their current version, and the
+   * high/critical-risk ones among them. Both are warnings, never blockers.
+   */
+  review?: {
+    notApproved: ReadinessLink[];
+    highRiskNotApproved: ReadinessLink[];
   };
 }
 
@@ -356,6 +368,21 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     `${n(risk.highNotExecuted.length, 'high-risk item was', 'high-risk items were')} not executed.`,
   );
 
+  if (facts.review !== undefined) {
+    warn(
+      'cases_not_approved',
+      'review',
+      facts.review.notApproved,
+      `${n(facts.review.notApproved.length, 'release case is', 'release cases are')} not approved at their current version.`,
+    );
+    warn(
+      'high_risk_not_approved',
+      'review',
+      facts.review.highRiskNotApproved,
+      `${n(facts.review.highRiskNotApproved.length, 'high/critical-risk case is', 'high/critical-risk cases are')} not approved.`,
+    );
+  }
+
   if (blockers.length > 0) {
     return { decision: 'no_go', reasons: blockers, blockers, warnings };
   }
@@ -450,6 +477,8 @@ export interface ReleaseReadinessView {
       uncovered: number;
       notExecuted: number;
     };
+    /** Null when the project does not require review. */
+    review: { approved: number; notApproved: number; highRiskNotApproved: number } | null;
   };
   thresholds: { minVerdicts: number; maxFailedRate: number };
   computedAt: string;

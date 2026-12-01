@@ -38,6 +38,7 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
   'releaseReadiness.source.flaky': 'detección de inestables',
   'releaseReadiness.source.exploratory': 'pruebas exploratorias',
   'releaseReadiness.source.risk': 'pruebas basadas en riesgo',
+  'releaseReadiness.source.review': 'revisión de casos de prueba',
   'releaseReadiness.reason.required_gate_failed':
     '{count, plural, one {Falló # puerta de calidad obligatoria} other {Fallaron # puertas de calidad obligatorias}}.',
   'releaseReadiness.reason.critical_defects_open':
@@ -82,6 +83,10 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
     '{count, plural, one {# elemento de riesgo alto no tiene} other {# elementos de riesgo alto no tienen}} casos de prueba.',
   'releaseReadiness.reason.high_risk_not_executed':
     '{count, plural, one {# elemento de riesgo alto no se ha ejecutado} other {# elementos de riesgo alto no se han ejecutado}}.',
+  'releaseReadiness.reason.cases_not_approved':
+    '{count, plural, one {# caso de la release no está aprobado} other {# casos de la release no están aprobados}} en su versión actual.',
+  'releaseReadiness.reason.high_risk_not_approved':
+    '{count, plural, one {# caso de riesgo alto o crítico no está aprobado} other {# casos de riesgo alto o crítico no están aprobados}}.',
   'releaseReadiness.reason.not_enough_verdicts':
     'Solo hay {count, plural, one {# veredicto} other {# veredictos}}; se necesitan al menos {min}.',
   'releaseReadiness.reason.all_checks_passed':

@@ -66,6 +66,36 @@ export const VAR_SHAPES: { readonly [T in NotificationType]: Shape<EmailTemplate
     totalCases: 'number',
     runUrl: 'string',
   },
+  test_case_review_requested: {
+    recipientName: 'string',
+    actorName: 'string',
+    organizationName: 'string',
+    projectName: 'string',
+    caseTitle: 'string',
+    version: 'number',
+    comment: 'string',
+    caseUrl: 'string',
+  },
+  test_case_review_changes_requested: {
+    recipientName: 'string',
+    actorName: 'string',
+    organizationName: 'string',
+    projectName: 'string',
+    caseTitle: 'string',
+    version: 'number',
+    comment: 'string',
+    caseUrl: 'string',
+  },
+  test_case_review_approved: {
+    recipientName: 'string',
+    actorName: 'string',
+    organizationName: 'string',
+    projectName: 'string',
+    caseTitle: 'string',
+    version: 'number',
+    comment: 'string',
+    caseUrl: 'string',
+  },
 };
 
 export type StoredPayload = Record<string, string | number>;

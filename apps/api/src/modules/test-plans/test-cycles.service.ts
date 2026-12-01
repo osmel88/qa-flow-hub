@@ -27,6 +27,7 @@ import {
 } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { CycleRow, TestCyclesRepository } from './test-cycles.repository';
 import { ScopeCase, TestPlansRepository } from './test-plans.repository';
 import { OPEN_DEFECTS, TestPlansService, caseProgress, isoDay, toDate } from './test-plans.service';
@@ -51,6 +52,7 @@ export class TestCyclesService {
     private readonly access: ProjectAccessService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly reviewPolicy: TestCaseReviewPolicyService,
   ) {}
 
   async list(query: ListTestCyclesQuery): Promise<Paginated<TestCycleView>> {
@@ -182,6 +184,12 @@ export class TestCyclesService {
           );
         }
         const scope = await this.plans.frozenScope(plan.id, plan.scopeVersion, tx);
+        await this.reviewPolicy.assertApproved(
+          visible.projectId,
+          scope.map((row) => row.testCaseId),
+          'starting the cycle',
+          tx,
+        );
         await this.cycles.writeScope({ id, projectId: visible.projectId }, scope, tx);
         frozen = { planVersion: plan.scopeVersion, cases: scope.length };
         Object.assign(data, { frozenAt: now, planScopeVersion: plan.scopeVersion, startedAt: now });
@@ -212,6 +220,12 @@ export class TestCyclesService {
         if (run === null) {
           throw new NotFoundError('Test run');
         }
+        await this.reviewPolicy.assertRunCasesApproved(
+          visible.projectId,
+          run.id,
+          'attaching the run to the cycle',
+          tx,
+        );
         const owner = await this.cycles.planRun(visible.testPlanId, run.id, tx);
         if (owner === 'other') {
           throw new ConflictError('This test run belongs to another test plan');

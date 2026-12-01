@@ -13,6 +13,8 @@ export const apiErrors = {
   'apiError.VALIDATION_ERROR': 'Some values are not valid. Check the form and try again.',
   'apiError.QUALITY_GATE_FAILED': 'A quality gate did not pass.',
   'apiError.APPROVAL_REQUIRED': 'This action needs an approval first.',
+  'apiError.TEST_CASE_NOT_APPROVED':
+    'This project requires approved test cases. Not approved at their current version: {cases}.',
   'apiError.RATE_LIMITED': 'Too many requests. Wait a moment and try again.',
   'apiError.PLAN_LIMIT_REACHED': 'Your plan limit has been reached.',
   'apiError.INTEGRATION_NOT_CONFIGURED': 'This integration is not configured.',

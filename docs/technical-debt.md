@@ -1593,19 +1593,30 @@ Still open:
 
 ## 74. Test case review & approval: what the first version leaves
 
-- **Approval does not gate anything yet.** Plans, cycles and runs accept
-  unapproved cases; the review state is shown, not enforced. A per-project
-  "approved cases only" rule would need a documented migration path for the
-  existing `draft` cases.
-- **Unanimity is the only policy.** There is no "N of M approvals", no
-  required reviewer and no per-project configuration.
-- **Separation of duties is fixed:** submitter and version author can never
-  review. A one-lead project needs a second member with
-  `test_design.approve`; there is no admin bypass.
-- **Any content version invalidates the approval,** including a trivial
-  wording fix or a priority change; versions are not diffed for relevance.
-- **Comments are flat and append-only:** no threads, no editing, no
-  mentions or notifications to reviewers.
-- **Existing cases start as `draft`;** there is no bulk submit or bulk
-  approve for a legacy suite.
-- **Review state is not part of exports, imports or the risk score.**
+Resolved by the S7-F10 debt fix (migration
+`20270530100000_test_case_review_policy`):
+
+- Approval can be enforced per project (`reviewRequired`) in plans, cycles
+  and runs of a plan, with a structured `TEST_CASE_NOT_APPROVED` error.
+- Approval rule per project: unanimous or a minimum of N approvals,
+  snapshotted per round.
+- Self-approval is an explicit, documented policy (`forbidden`).
+- Reviewers and authors get review notifications through the existing
+  ledger, with their own preference.
+- Review state is a 0-point risk signal and, when required, a readiness
+  warning.
+
+Still open:
+
+- **No self-approval exception:** a one-lead project still needs a second
+  approver; an audited admin exception would be a new policy value.
+- **Threaded comments and comment editing** are not supported; comments are
+  flat and append-only.
+- **No bulk submit or bulk approve** for a legacy suite.
+- **Exports and imports ignore the review workflow** (state, rounds,
+  decisions).
+- **Any content version invalidates the approval,** even a trivial wording
+  fix; versions are not diffed for relevance.
+- **Standalone runs are not controlled:** a run outside any plan can still
+  execute unapproved cases even with `reviewRequired`.
+- **No required reviewers** and no reminder when a review stays open.

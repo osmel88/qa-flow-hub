@@ -85,6 +85,42 @@ export class ApprovalRequiredError extends DomainError {
   }
 }
 
+/**
+ * The project requires approved test cases (S7-F10 debt) and some are not
+ * approved at their current version. `details` lists them by key so a client
+ * can name them in any language.
+ */
+export class TestCaseNotApprovedError extends DomainError {
+  readonly code = 'TEST_CASE_NOT_APPROVED' as const;
+  readonly httpStatus = 409;
+
+  constructor(
+    action: string,
+    cases: ReadonlyArray<{
+      testCaseId: string;
+      key: string;
+      reviewStatus: string;
+      currentVersion: number;
+      approvedVersion: number | null;
+    }>,
+  ) {
+    const keys = cases.map((c) => c.key).join(', ');
+    super(
+      `This project requires approved test cases: ${keys} ${cases.length === 1 ? 'is' : 'are'} not approved at the current version, so ${action} is refused`,
+      {
+        cases,
+        details: cases.map((c) => ({
+          path: c.key,
+          message:
+            c.approvedVersion === null
+              ? `${c.key} is ${c.reviewStatus.replace('_', ' ')} (version ${c.currentVersion})`
+              : `${c.key} version ${c.currentVersion} is ${c.reviewStatus.replace('_', ' ')}; version ${c.approvedVersion} was approved`,
+        })),
+      },
+    );
+  }
+}
+
 export class ForbiddenError extends DomainError {
   readonly code = 'FORBIDDEN' as const;
   readonly httpStatus = 403;

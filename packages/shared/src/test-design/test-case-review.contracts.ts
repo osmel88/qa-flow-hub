@@ -27,6 +27,77 @@ export type TestCaseReviewDecision = (typeof TEST_CASE_REVIEW_DECISIONS)[number]
 
 export const MAX_TEST_CASE_REVIEWERS = 10;
 
+/**
+ * Project review policy (S7-F10 debt). `unanimous`: every active reviewer
+ * approves. `minimum`: `requiredApprovals` approvals close the round, so a
+ * submission needs at least that many reviewers. Self-approval is an explicit
+ * policy with a single value today: the submitter and the author of the
+ * submitted version never review it, with no admin bypass.
+ */
+export const TEST_CASE_APPROVAL_MODES = ['unanimous', 'minimum'] as const;
+export type TestCaseApprovalMode = (typeof TEST_CASE_APPROVAL_MODES)[number];
+export const SELF_APPROVAL_POLICIES = ['forbidden'] as const;
+export type SelfApprovalPolicy = (typeof SELF_APPROVAL_POLICIES)[number];
+
+export interface TestCaseReviewPolicy {
+  reviewRequired: boolean;
+  approvalMode: TestCaseApprovalMode;
+  requiredApprovals: number;
+  selfApproval: SelfApprovalPolicy;
+}
+
+/** Existing projects keep S7-F10 behaviour: nothing enforced, unanimous rounds. */
+export const DEFAULT_TEST_CASE_REVIEW_POLICY: TestCaseReviewPolicy = {
+  reviewRequired: false,
+  approvalMode: 'unanimous',
+  requiredApprovals: 1,
+  selfApproval: 'forbidden',
+};
+
+export const testCaseReviewSettingsQuerySchema = z.object({ projectId: z.string().min(1) });
+
+export const testCaseReviewSettingsSchema = z.object({
+  projectId: z.string().min(1),
+  reviewRequired: z.boolean(),
+  approvalMode: z.enum(TEST_CASE_APPROVAL_MODES),
+  requiredApprovals: z.number().int().min(1).max(MAX_TEST_CASE_REVIEWERS),
+  selfApproval: z.enum(SELF_APPROVAL_POLICIES).default('forbidden'),
+});
+export type TestCaseReviewSettingsInput = z.input<typeof testCaseReviewSettingsSchema>;
+
+export interface TestCaseReviewSettingsView extends TestCaseReviewPolicy {
+  projectId: string;
+  customized: boolean;
+  updatedAt: string | null;
+}
+
+/** Approvals a round needs: every reviewer, or the policy minimum. */
+export function approvalsNeeded(
+  mode: TestCaseApprovalMode,
+  requiredApprovals: number,
+  activeReviewers: number,
+): number {
+  return mode === 'unanimous' ? activeReviewers : requiredApprovals;
+}
+
+/** A case counts as approved only when its current version is the approved one. */
+export function isApprovedVersion(testCase: {
+  reviewStatus: TestCaseReviewStatus;
+  version: number;
+  approvedVersion: number | null;
+}): boolean {
+  return testCase.reviewStatus === 'approved' && testCase.approvedVersion === testCase.version;
+}
+
+/** One case refused by `review_required`, as listed in a TEST_CASE_NOT_APPROVED error. */
+export interface NotApprovedCase {
+  testCaseId: string;
+  key: string;
+  reviewStatus: TestCaseReviewStatus;
+  currentVersion: number;
+  approvedVersion: number | null;
+}
+
 const reviewerIds = z
   .array(z.string().min(1))
   .min(1, 'Choose at least one reviewer')
@@ -89,6 +160,9 @@ export interface TestCaseReviewRoundView {
   submittedBy: ReviewUserRef | null;
   submittedAt: string;
   closedAt: string | null;
+  /** Policy snapshot taken at submission; later setting changes do not alter it. */
+  approvalMode: TestCaseApprovalMode;
+  requiredApprovals: number;
   reviewers: TestCaseReviewerView[];
   comments: TestCaseReviewCommentView[];
 }
@@ -103,6 +177,7 @@ export interface TestCaseReviewStateView {
   approvalOutdated: boolean;
   current: TestCaseReviewRoundView | null;
   history: TestCaseReviewRoundView[];
+  policy: TestCaseReviewPolicy;
 }
 
 /** Whether a case has been approved, but not in its current version. */
@@ -111,15 +186,20 @@ export function approvalOutdated(currentVersion: number, approvedVersion: number
 }
 
 /**
- * Result of a round from its reviewers' decisions: any change request closes
- * it, otherwise it is approved once every active reviewer approved.
+ * Result of a round from its active reviewers' decisions: any change request
+ * closes it; otherwise it is approved once the approvals reach what the
+ * round's policy needs (all of them when unanimous, N when `minimum`).
  */
 export function roundOutcome(
   decisions: readonly TestCaseReviewDecision[],
+  policy: { approvalMode: TestCaseApprovalMode; requiredApprovals: number } = {
+    approvalMode: 'unanimous',
+    requiredApprovals: 1,
+  },
 ): 'open' | 'approved' | 'changes_requested' {
   if (decisions.includes('changes_requested')) return 'changes_requested';
-  if (decisions.length > 0 && decisions.every((decision) => decision === 'approved')) {
-    return 'approved';
-  }
+  const approvals = decisions.filter((decision) => decision === 'approved').length;
+  const needed = approvalsNeeded(policy.approvalMode, policy.requiredApprovals, decisions.length);
+  if (decisions.length > 0 && approvals >= needed) return 'approved';
   return 'open';
 }

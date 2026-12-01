@@ -77,6 +77,30 @@ export interface DefectStatusChangedEvent {
   changedAt: Date;
 }
 
+/** A test case version was sent for review (S7-F10 debt); reviewers hear about it. */
+export interface TestCaseReviewRequestedEvent {
+  organizationId: string;
+  projectId: string;
+  testCaseId: string;
+  reviewId: string;
+  version: number;
+  reviewerUserIds: readonly string[];
+  actorUserId: string;
+}
+
+/** A review round closed approved or with requested changes; submitter and author hear about it. */
+export interface TestCaseReviewClosedEvent {
+  organizationId: string;
+  projectId: string;
+  testCaseId: string;
+  reviewId: string;
+  version: number;
+  outcome: 'approved' | 'changes_requested';
+  recipientUserIds: readonly string[];
+  actorUserId: string;
+  comment: string | null;
+}
+
 export interface DomainEventMap {
   'organization.invitation.issued': InvitationIssuedEvent;
   'user.password.changed': PasswordChangedEvent;
@@ -85,6 +109,8 @@ export interface DomainEventMap {
   'test_run.completed': TestRunCompletedEvent;
   'defect.assigned': DefectAssignedEvent;
   'defect.status.changed': DefectStatusChangedEvent;
+  'test_case.review.requested': TestCaseReviewRequestedEvent;
+  'test_case.review.closed': TestCaseReviewClosedEvent;
 }
 
 export type DomainEventName = keyof DomainEventMap;

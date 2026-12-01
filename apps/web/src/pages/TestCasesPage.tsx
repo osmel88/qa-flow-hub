@@ -11,6 +11,7 @@ import { humanize, toneFor } from '../components/status';
 import { ReviewBadge, reviewStatusLabel } from '../components/TestCaseReview';
 import { TestRailSyncCell, useTestRailReferences } from '../components/TestRailSyncCell';
 import { useProjectPermissions } from '../components/use-project-permissions';
+import { ReviewSettingsCard } from '../components/TestCaseReview';
 import { useProject } from '../project/project-context';
 import { NoProject } from './NoProject';
 import { t } from '../i18n/i18n';
@@ -295,6 +296,7 @@ export function TestCasesPage(): React.JSX.Element {
         </aside>
 
         <div>
+          <ReviewSettingsCard projectId={activeProjectId ?? ''} />
           <section className="card">
             <label className="checkbox">
               <input

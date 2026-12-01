@@ -1,6 +1,9 @@
-import { Badge, Button, DataState, TextAreaField } from '@qa-flow-hub/ui';
+import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from '@qa-flow-hub/ui';
+import { isApprovedVersion } from '@qa-flow-hub/shared';
 import type {
+  TestCaseApprovalMode,
   TestCaseDetailView,
+  TestCaseReviewPolicy,
   TestCaseReviewRoundView,
   TestCaseReviewStatus,
 } from '@qa-flow-hub/shared';
@@ -11,6 +14,7 @@ import { ApiError } from '../api/http-client';
 import { useAuth } from '../auth/auth-context';
 import { t } from '../i18n/i18n';
 import { formatDateTime } from '../i18n/format';
+import { useProjectPermissions } from './use-project-permissions';
 import type { MessageKey } from '../i18n/messages/en';
 import type { BadgeTone } from '@qa-flow-hub/ui';
 
@@ -135,7 +139,7 @@ export function TestCaseReviewPanel({ detail, can }: PanelProps): React.JSX.Elem
                 ? t('testCaseReview.notApproved')
                 : t('testCaseReview.approvedVersion', { version: state.data.approvedVersion })}
             </p>
-            <p className="muted">{t('testCaseReview.selfRule')}</p>
+            <PolicyLines policy={state.data.policy} />
             {archived && <p className="muted">{t('testCaseReview.archived')}</p>}
             {error !== null && (
               <p role="alert" className="field-error">
@@ -152,6 +156,11 @@ export function TestCaseReviewPanel({ detail, can }: PanelProps): React.JSX.Elem
                     name: current.submittedBy?.fullName ?? t('testCaseReview.unknown'),
                     date: formatDateTime(current.submittedAt),
                   })}
+                </p>
+                <p className="muted" data-testid="review-round-policy">
+                  {current.approvalMode === 'unanimous'
+                    ? t('testCaseReview.roundPolicy.unanimous')
+                    : t('testCaseReview.roundPolicy.minimum', { count: current.requiredApprovals })}
                 </p>
                 {current.note !== null && <p>{current.note}</p>}
                 <h3>{t('testCaseReview.reviewers')}</h3>
@@ -354,5 +363,152 @@ function HistoryRow({ round }: { round: TestCaseReviewRoundView }): React.JSX.El
           .join('; ')}
       </td>
     </tr>
+  );
+}
+
+function PolicyLines({ policy }: { policy: TestCaseReviewPolicy }): React.JSX.Element {
+  return (
+    <ul className="muted" data-testid="review-policy">
+      <li>
+        {policy.reviewRequired
+          ? t('testCaseReview.policy.required')
+          : t('testCaseReview.policy.optional')}
+      </li>
+      <li>
+        {policy.approvalMode === 'unanimous'
+          ? t('testCaseReview.policy.unanimous')
+          : t('testCaseReview.policy.minimum', { count: policy.requiredApprovals })}
+      </li>
+      <li>{t('testCaseReview.policy.self')}</li>
+    </ul>
+  );
+}
+
+/** Project review policy; editable with `test_design.manage` (the API checks it too). */
+export function ReviewSettingsCard({ projectId }: { projectId: string }): React.JSX.Element {
+  const { can } = useProjectPermissions(projectId);
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: ['case-review-settings', projectId],
+    queryFn: () => testCaseReviewsApi.settings(projectId),
+    enabled: projectId !== '',
+  });
+  const [draft, setDraft] = useState<TestCaseReviewPolicy | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (policy: TestCaseReviewPolicy) =>
+      testCaseReviewsApi.updateSettings({ projectId, ...policy }),
+    onSuccess: (view) => {
+      client.setQueryData(['case-review-settings', projectId], view);
+      setDraft(null);
+      setMessage(t('testCaseReview.settings.saved'));
+    },
+    onError: (cause) => {
+      setMessage(cause instanceof ApiError ? cause.message : t('testCaseReview.settings.failed'));
+    },
+  });
+  const editable = can('test_design.manage');
+  const value = draft ?? settings.data ?? null;
+  return (
+    <section className="card" aria-labelledby="case-review-settings" data-testid="review-settings">
+      <h2 id="case-review-settings">{t('testCaseReview.settings.heading')}</h2>
+      <DataState isPending={settings.isPending} error={settings.error}>
+        {value !== null && (
+          <>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={value.reviewRequired}
+                disabled={!editable}
+                onChange={(event) => {
+                  setDraft({ ...value, reviewRequired: event.target.checked });
+                }}
+              />
+              {t('testCaseReview.settings.reviewRequired')}
+            </label>
+            <p className="muted">{t('testCaseReview.settings.reviewRequiredHint')}</p>
+            <SelectField
+              label={t('testCaseReview.settings.approvalMode')}
+              value={value.approvalMode}
+              disabled={!editable}
+              options={(['unanimous', 'minimum'] as const).map((mode) => ({
+                value: mode,
+                label: t(`testCaseReview.settings.mode.${mode}`),
+              }))}
+              onChange={(event) => {
+                setDraft({ ...value, approvalMode: event.target.value as TestCaseApprovalMode });
+              }}
+            />
+            {value.approvalMode === 'minimum' && (
+              <TextField
+                label={t('testCaseReview.settings.requiredApprovals')}
+                type="number"
+                min={1}
+                max={10}
+                value={String(value.requiredApprovals)}
+                disabled={!editable}
+                onChange={(event) => {
+                  setDraft({ ...value, requiredApprovals: Number(event.target.value) });
+                }}
+              />
+            )}
+            <p className="muted">{t('testCaseReview.policy.self')}</p>
+            {editable ? (
+              <Button
+                loading={save.isPending}
+                disabled={draft === null}
+                onClick={() => {
+                  setMessage(null);
+                  save.mutate(value);
+                }}
+              >
+                {t('testCaseReview.settings.save')}
+              </Button>
+            ) : (
+              <p className="muted">{t('testCaseReview.settings.readOnly')}</p>
+            )}
+            {message !== null && <p role="status">{message}</p>}
+          </>
+        )}
+      </DataState>
+    </section>
+  );
+}
+
+/** In a plan or cycle: how many scoped cases block its start under `review_required`. */
+export function ReviewScopeNotice({
+  projectId,
+  cases,
+}: {
+  projectId: string;
+  cases: ReadonlyArray<{
+    review: {
+      status: TestCaseReviewStatus;
+      currentVersion: number;
+      approvedVersion: number | null;
+    } | null;
+  }>;
+}): React.JSX.Element | null {
+  const settings = useQuery({
+    queryKey: ['case-review-settings', projectId],
+    queryFn: () => testCaseReviewsApi.settings(projectId),
+    enabled: projectId !== '',
+  });
+  if (settings.data?.reviewRequired !== true) return null;
+  const pending = cases.filter(
+    (entry) =>
+      entry.review === null ||
+      !isApprovedVersion({
+        reviewStatus: entry.review.status,
+        version: entry.review.currentVersion,
+        approvedVersion: entry.review.approvedVersion,
+      }),
+  ).length;
+  return (
+    <p className={pending > 0 ? 'field-error' : 'muted'} data-testid="review-scope-notice">
+      {pending > 0
+        ? t('testCaseReview.pending.notice', { count: pending })
+        : t('testCaseReview.pending.none')}
+    </p>
   );
 }

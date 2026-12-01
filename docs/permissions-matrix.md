@@ -397,3 +397,15 @@ submitter and the author of the submitted version can never be reviewers, and
 only an assigned, active reviewer may decide. A reviewer must hold
 `test_design.approve` in that project; a member of another project or tenant
 is rejected (400). A hidden or foreign case answers 404.
+
+Review policy (S7-F10 debt):
+
+| Action                                                            | Permission           |
+| ----------------------------------------------------------------- | -------------------- |
+| View the project review policy (`GET /test-case-review-settings`) | `test_design.read`   |
+| Change it (`PUT /test-case-review-settings`)                      | `test_design.manage` |
+
+The self-approval policy has a single value, `forbidden`; no role bypasses it.
+With `reviewRequired`, plan, cycle and plan-run actions keep their own
+permissions and additionally refuse unapproved cases (409
+`TEST_CASE_NOT_APPROVED`).

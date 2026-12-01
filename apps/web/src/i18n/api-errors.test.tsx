@@ -50,6 +50,17 @@ describe('API error messages', () => {
     expect(apiErrorMessage(code, 'Some English text')).toBe(expected);
   });
 
+  it('names the cases refused by the review policy in Spanish', () => {
+    useLocale('es');
+    const error = new ApiError(409, 'TEST_CASE_NOT_APPROVED', 'English text', [
+      { path: 'SHOP-C-1', message: 'draft' },
+      { path: 'SHOP-C-4', message: 'in review' },
+    ]);
+    expect(error.message).toBe(
+      'Este proyecto exige casos de prueba aprobados. Sin aprobar en su versión actual: SHOP-C-1, SHOP-C-4.',
+    );
+  });
+
   it('falls back to a generic line for an unknown code, without the server text', () => {
     useLocale('es');
     const error = new ApiError(418, 'TEAPOT', 'Internal detail: table users_x');

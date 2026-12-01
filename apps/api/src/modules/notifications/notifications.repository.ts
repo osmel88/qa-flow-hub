@@ -325,6 +325,13 @@ export class NotificationsRepository {
     });
   }
 
+  findTestCase(organizationId: string, id: string): Promise<{ key: string; title: string } | null> {
+    return this.prisma.testCase.findFirst({
+      where: { id, organizationId },
+      select: { key: true, title: true },
+    });
+  }
+
   findPreference(userId: string): Promise<NotificationPreference | null> {
     return this.prisma.notificationPreference.findUnique({ where: { userId } });
   }
@@ -353,5 +360,6 @@ function toCreate(
       ? { defectAssignments: data.defectAssignments }
       : {}),
     ...(typeof data.statusChanges === 'boolean' ? { statusChanges: data.statusChanges } : {}),
+    ...(typeof data.testCaseReviews === 'boolean' ? { testCaseReviews: data.testCaseReviews } : {}),
   };
 }

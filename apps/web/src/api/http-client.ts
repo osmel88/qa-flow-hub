@@ -28,7 +28,7 @@ export class ApiError extends Error {
     Object.defineProperty(this, 'message', {
       configurable: true,
       enumerable: false,
-      get: () => apiErrorMessage(this.code, this.serverMessage),
+      get: () => apiErrorMessage(this.code, this.serverMessage, this.details),
     });
   }
 }

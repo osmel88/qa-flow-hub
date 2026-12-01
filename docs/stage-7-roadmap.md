@@ -640,3 +640,62 @@ version invalidates the approval (edit, steps, parameters, dataset import,
 restore), administrative edits keep it, history kept, no permission, reviewer
 of another project/tenant, self-approval, stale version, filters, plan/cycle
 progress. Web unit EN/ES and a full E2E with an author and a QA lead.
+
+### Debt fix (before S7-F11)
+
+Migration `20270530100000_test_case_review_policy`.
+
+**Project policy** (`test_case_review_settings`, one row per project; no row =
+defaults, so every existing project behaves exactly as before):
+
+| Field               | Values                   | Default     |
+| ------------------- | ------------------------ | ----------- |
+| `reviewRequired`    | `false` / `true`         | `false`     |
+| `approvalMode`      | `unanimous` / `minimum`  | `unanimous` |
+| `requiredApprovals` | 1–10 (used by `minimum`) | 1           |
+| `selfApproval`      | `forbidden` (only value) | `forbidden` |
+
+`GET /test-case-review-settings?projectId=` (`test_design.read`), `PUT`
+(`test_design.manage`, audited with before/after). Another tenant or a hidden
+project answers 404.
+
+**Approval rule.** Each round snapshots `approvalMode` and
+`requiredApprovals` at submission; a later policy change never alters an open
+round. `unanimous`: every active reviewer approves. `minimum`: N approvals
+close the round, so submitting or changing reviewers needs at least N of
+them (400 otherwise). Any change request still closes the round.
+Self-approval is the explicit policy `forbidden`: the submitter and the
+author of the submitted version can never review it, with no admin bypass.
+
+**Enforcement** (only with `reviewRequired = true`). A case is approved only
+when `reviewStatus = approved` and `approvedVersion = version`; a newer
+version is not approved. Refusals answer 409 `TEST_CASE_NOT_APPROVED` with
+`details: [{ path: <case key>, message }]`.
+
+| Action                                                    | Cases checked                |
+| --------------------------------------------------------- | ---------------------------- |
+| Create a plan / add cases to a plan (`testCaseIds`)       | the cases added now          |
+| Start a plan, refresh its frozen scope                    | the whole live scope         |
+| Start a cycle                                             | the plan's frozen scope, now |
+| Attach a run to a plan or cycle                           | every case of the run        |
+| Add cases to a run that belongs to a plan                 | the cases added              |
+| Start a run that belongs to a plan (cycle runs always do) | every case of the run        |
+
+Not checked, for compatibility: standalone runs (not in a plan), plans and
+cycles already active, links made before the policy (a plan keeps them but
+cannot start until they are approved), recording results.
+
+**Notifications** (existing ledger, outbox and preferences; new opt-out
+category `test_case_reviews`, preference `testCaseReviews`, default on):
+`test_case_review_requested` to each reviewer on submission or when added;
+`test_case_review_changes_requested` and `test_case_review_approved` to the
+submitter and the version author when the round closes. The actor is never
+notified.
+
+**Risk and readiness.** Test case risk views carry `review` (status,
+versions, `approved`, `outdated`, `operational` = high/critical and not
+approved). It adds **0 points**: the score and level do not change. With
+`reviewRequired`, release readiness adds two **warnings** (never blockers):
+`cases_not_approved` (release cases not approved at their current version)
+and `high_risk_not_approved` (those among them with high/critical effective
+risk); `metrics.review` is `null` when review is optional.

@@ -35,6 +35,7 @@ export const releaseReadiness = {
   'releaseReadiness.source.flaky': 'flaky detection',
   'releaseReadiness.source.exploratory': 'exploratory testing',
   'releaseReadiness.source.risk': 'risk-based testing',
+  'releaseReadiness.source.review': 'test case review',
   'releaseReadiness.reason.required_gate_failed':
     '{count, plural, one {# required quality gate failed} other {# required quality gates failed}}.',
   'releaseReadiness.reason.critical_defects_open':
@@ -79,6 +80,10 @@ export const releaseReadiness = {
     '{count, plural, one {# high-risk item has} other {# high-risk items have}} no test case.',
   'releaseReadiness.reason.high_risk_not_executed':
     '{count, plural, one {# high-risk item was} other {# high-risk items were}} not executed.',
+  'releaseReadiness.reason.cases_not_approved':
+    '{count, plural, one {# release case is} other {# release cases are}} not approved at their current version.',
+  'releaseReadiness.reason.high_risk_not_approved':
+    '{count, plural, one {# high/critical-risk case is} other {# high/critical-risk cases are}} not approved.',
   'releaseReadiness.reason.not_enough_verdicts':
     'Only {count, plural, one {# verdict} other {# verdicts}} recorded; at least {min} are needed.',
   'releaseReadiness.reason.all_checks_passed':

@@ -121,4 +121,10 @@ export const risk = {
   'risk.unlinkTestCaseLabel': 'Desvincular {key}',
   'risk.couldNotLink': 'No se pudo actualizar el vínculo del caso de prueba.',
   'risk.change.unknown': 'origen no registrado',
+  'risk.review.approved': 'Revisión: la versión {version} está aprobada (0 puntos).',
+  'risk.review.notApproved': 'Revisión: la versión {version} no está aprobada (0 puntos).',
+  'risk.review.outdated':
+    'Revisión: la versión {version} es más nueva que la aprobada, {approved} (0 puntos).',
+  'risk.review.operational':
+    'Riesgo operativo: un caso de riesgo alto o crítico se usa sin aprobación de su versión actual.',
 } as const;

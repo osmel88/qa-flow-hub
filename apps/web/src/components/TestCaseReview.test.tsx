@@ -10,7 +10,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_STORAGE_KEY } from '../i18n/locales';
 import { renderScreen } from '../test/render';
 import { useProjectPermissions } from './use-project-permissions';
-import { ReviewBadge, TestCaseReviewPanel } from './TestCaseReview';
+import {
+  ReviewBadge,
+  ReviewScopeNotice,
+  ReviewSettingsCard,
+  TestCaseReviewPanel,
+} from './TestCaseReview';
 
 vi.mock('../auth/auth-context', () => ({
   useAuth: () => ({ user: { id: 'u_reviewer', fullName: 'Rita Reviewer' } }),
@@ -44,6 +49,8 @@ const inReview: TestCaseReviewStateView = {
     submittedBy: user('u_author', 'Ana Author'),
     submittedAt: '2026-11-30T10:00:00Z',
     closedAt: null,
+    approvalMode: 'unanimous',
+    requiredApprovals: 1,
     reviewers: [
       {
         user: user('u_reviewer', 'Rita Reviewer'),
@@ -56,6 +63,12 @@ const inReview: TestCaseReviewStateView = {
     comments: [],
   },
   history: [],
+  policy: {
+    reviewRequired: false,
+    approvalMode: 'unanimous',
+    requiredApprovals: 1,
+    selfApproval: 'forbidden',
+  },
 };
 inReview.history = [
   inReview.current!,
@@ -67,6 +80,8 @@ inReview.history = [
     submittedBy: user('u_author', 'Ana Author'),
     submittedAt: '2026-10-30T10:00:00Z',
     closedAt: '2026-11-01T10:00:00Z',
+    approvalMode: 'unanimous',
+    requiredApprovals: 1,
     reviewers: [
       {
         user: user('u_reviewer', 'Rita Reviewer'),
@@ -103,6 +118,20 @@ function stubApi(role: OrganizationRoleName): ReturnType<typeof vi.fn> {
         effectiveRole: role,
         overrides: [],
         permissions: computeEffectivePermissions(role, []),
+      });
+    }
+    if (url.includes('/test-case-review-settings') && init?.method === 'PUT') {
+      return json({ ...JSON.parse(init.body as string), customized: true, updatedAt: 'now' });
+    }
+    if (url.includes('/test-case-review-settings')) {
+      return json({
+        projectId: 'proj_1',
+        reviewRequired: true,
+        approvalMode: 'unanimous',
+        requiredApprovals: 1,
+        selfApproval: 'forbidden',
+        customized: true,
+        updatedAt: null,
       });
     }
     if (url.includes('/reviewer-candidates')) return json([user('u_reviewer', 'Rita Reviewer')]);
@@ -172,5 +201,53 @@ describe('Test case review panel', () => {
     renderScreen(<ReviewBadge status="draft" currentVersion={3} approvedVersion={2} />);
     expect(screen.getByText('Draft')).toBeInTheDocument();
     expect(screen.getByText('Newer version than approved (v2)')).toBeInTheDocument();
+  });
+
+  it('lets a project manager switch the policy to N approvals', async () => {
+    const fetchMock = stubApi('project_manager');
+    renderScreen(<ReviewSettingsCard projectId="proj_1" />);
+    expect(await screen.findByLabelText('Require approved test cases')).toBeChecked();
+    await userEvent.selectOptions(screen.getByLabelText('Approval rule'), 'minimum');
+    const required = screen.getByLabelText('Required approvals');
+    await userEvent.clear(required);
+    await userEvent.type(required, '2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    expect(await screen.findByText('Review policy saved.')).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).includes('/test-case-review-settings') &&
+        (init as RequestInit | undefined)?.method === 'PUT',
+    );
+    expect(JSON.parse((call?.[1] as RequestInit).body as string)).toMatchObject({
+      projectId: 'proj_1',
+      reviewRequired: true,
+      approvalMode: 'minimum',
+      requiredApprovals: 2,
+      selfApproval: 'forbidden',
+    });
+  });
+
+  it('shows the policy read-only to a tester and the scope notice in Spanish', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    stubApi('tester');
+    renderScreen(
+      <>
+        <ReviewSettingsCard projectId="proj_1" />
+        <ReviewScopeNotice
+          projectId="proj_1"
+          cases={[
+            { review: { status: 'approved', currentVersion: 2, approvedVersion: 2 } },
+            { review: { status: 'draft', currentVersion: 3, approvedVersion: 2 } },
+          ]}
+        />
+      </>,
+    );
+    expect(await screen.findByLabelText('Exigir casos de prueba aprobados')).toBeDisabled();
+    expect(
+      screen.getByText('Solo project managers y roles superiores pueden cambiar la política.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId('review-scope-notice')).toHaveTextContent(
+      'La revisión es obligatoria: 1 caso no está aprobado en su versión actual',
+    );
   });
 });

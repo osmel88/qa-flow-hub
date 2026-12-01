@@ -29,6 +29,7 @@ import {
 } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { PlanRow, ScopeCase, TestPlansRepository } from './test-plans.repository';
 
 const PLAN = 'Test plan';
@@ -48,6 +49,7 @@ export class TestPlansService {
     private readonly access: ProjectAccessService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly reviewPolicy: TestCaseReviewPolicyService,
   ) {}
 
   async list(query: ListTestPlansQuery): Promise<Paginated<TestPlanView>> {
@@ -71,6 +73,12 @@ export class TestPlansService {
     const id = await this.unique(() =>
       this.prisma.runInTransaction(async (tx) => {
         await this.assertReferences(projectId, input, tx);
+        await this.reviewPolicy.assertApproved(
+          projectId,
+          input.testCaseIds ?? [],
+          'adding them to the plan',
+          tx,
+        );
         const ownerId = input.ownerId ?? userId;
         await this.assertOwner(projectId, ownerId, tx);
         const plan = await this.plans.create(
@@ -112,6 +120,23 @@ export class TestPlansService {
           );
         }
         await this.assertReferences(visible.projectId, input, tx);
+        if (input.testCaseIds !== undefined) {
+          // Only cases added now: links made before review was required stay valid.
+          const linked = new Set(
+            (
+              await tx.testPlanCase.findMany({
+                where: { planId: id },
+                select: { testCaseId: true },
+              })
+            ).map((row) => row.testCaseId),
+          );
+          await this.reviewPolicy.assertApproved(
+            visible.projectId,
+            input.testCaseIds.filter((caseId) => !linked.has(caseId)),
+            'adding them to the plan',
+            tx,
+          );
+        }
         if (input.ownerId !== undefined && input.ownerId !== null) {
           await this.assertOwner(visible.projectId, input.ownerId, tx);
         }
@@ -173,6 +198,12 @@ export class TestPlansService {
         if (scope.length === 0) {
           throw new ValidationError('A test plan needs at least one live test case to start');
         }
+        await this.reviewPolicy.assertApproved(
+          visible.projectId,
+          scope.map((row) => row.testCaseId),
+          'starting the plan',
+          tx,
+        );
         await this.plans.writeScope({ id, projectId: visible.projectId }, 1, scope, tx);
         frozen = scope.length;
         Object.assign(data, { scopeVersion: 1, frozenAt: now, startedAt: now });
@@ -203,6 +234,12 @@ export class TestPlansService {
       if (scope.length === 0) {
         throw new ValidationError('The refreshed scope would be empty');
       }
+      await this.reviewPolicy.assertApproved(
+        visible.projectId,
+        scope.map((row) => row.testCaseId),
+        'refreshing the scope',
+        tx,
+      );
       const next = current.scopeVersion + 1;
       await this.plans.writeScope({ id, projectId: visible.projectId }, next, scope, tx);
       await this.plans.update(id, { scopeVersion: next, frozenAt: new Date() }, tx);
@@ -232,6 +269,12 @@ export class TestPlansService {
         if (run === null) {
           throw new NotFoundError('Test run');
         }
+        await this.reviewPolicy.assertRunCasesApproved(
+          visible.projectId,
+          run.id,
+          'attaching the run to the plan',
+          tx,
+        );
         await this.plans.attachRun({ id, projectId: visible.projectId }, run.id, tx);
         await this.record(
           tx,

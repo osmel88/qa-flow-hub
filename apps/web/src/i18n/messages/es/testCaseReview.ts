@@ -44,9 +44,34 @@ export const testCaseReview: Partial<Record<keyof typeof source, string>> = {
   'testCaseReview.unknown': 'desconocido',
   'testCaseReview.archived': 'Un caso archivado es de solo lectura. Restáuralo para revisarlo.',
   'testCaseReview.actionFailed': 'La acción de revisión falló.',
-  'testCaseReview.selfRule':
-    'El autor y quien envía una versión no pueden aprobarla. Todos los revisores deben aprobar; una solicitud de cambios cierra la revisión.',
   'testCaseReview.filter': 'Estado de revisión',
   'testCaseReview.filterAll': 'Todos',
   'testCaseReview.column': 'Revisión',
+  'testCaseReview.policy.unanimous': 'Política: todos los revisores deben aprobar.',
+  'testCaseReview.policy.minimum':
+    'Política: {count, plural, one {# aprobación cierra} other {# aprobaciones cierran}} la revisión; elige al menos ese número de revisores.',
+  'testCaseReview.policy.required':
+    'La revisión es obligatoria: planes, ciclos y ejecuciones de un plan solo aceptan casos aprobados en su versión actual.',
+  'testCaseReview.policy.optional': 'La revisión es opcional en este proyecto.',
+  'testCaseReview.policy.self':
+    'La autoaprobación está prohibida: el autor y quien envía una versión no pueden aprobarla.',
+  'testCaseReview.roundPolicy.unanimous': 'Todos los revisores deben aprobar',
+  'testCaseReview.roundPolicy.minimum': 'Se necesitan {count} aprobaciones',
+  'testCaseReview.settings.heading': 'Política de revisión',
+  'testCaseReview.settings.reviewRequired': 'Exigir casos de prueba aprobados',
+  'testCaseReview.settings.reviewRequiredHint':
+    'Planes y ciclos rechazan añadir o iniciar con casos sin aprobar en su versión actual.',
+  'testCaseReview.settings.approvalMode': 'Regla de aprobación',
+  'testCaseReview.settings.mode.unanimous': 'Unanimidad',
+  'testCaseReview.settings.mode.minimum': 'Número mínimo de aprobaciones',
+  'testCaseReview.settings.requiredApprovals': 'Aprobaciones necesarias',
+  'testCaseReview.settings.save': 'Guardar política',
+  'testCaseReview.settings.saved': 'Política de revisión guardada.',
+  'testCaseReview.settings.readOnly':
+    'Solo project managers y roles superiores pueden cambiar la política.',
+  'testCaseReview.settings.failed': 'No se pudo guardar la política de revisión.',
+  'testCaseReview.pending.notice':
+    'La revisión es obligatoria: {count, plural, one {# caso no está aprobado} other {# casos no están aprobados}} en su versión actual, así que no se puede iniciar hasta que se {count, plural, one {apruebe} other {aprueben}}.',
+  'testCaseReview.pending.none':
+    'La revisión es obligatoria: todos los casos del alcance están aprobados.',
 };

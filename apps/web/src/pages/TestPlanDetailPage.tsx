@@ -7,7 +7,7 @@ import { testDesignApi, testPlansApi, testRunsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize } from '../components/status';
-import { ReviewBadge } from '../components/TestCaseReview';
+import { ReviewBadge, ReviewScopeNotice } from '../components/TestCaseReview';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_PLAN_TONE } from './TestPlansPage';
 import { TestCyclesSection } from './TestCyclesSection';
@@ -294,6 +294,7 @@ export function TestPlanDetailPage(): React.JSX.Element {
           {stats !== undefined && (
             <section className="card" aria-labelledby="plan-progress">
               <h2 id="plan-progress">{t('testPlanDetail.progress')}</h2>
+              <ReviewScopeNotice projectId={data.projectId} cases={stats.cases} />
               <ul aria-label={t('testPlanDetail.planMetrics')}>
                 <li data-testid="plan-completion">
                   {t('testPlanDetail.completion')} {stats.completion}%

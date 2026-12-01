@@ -16,6 +16,8 @@ export const apiErrors: Partial<Record<keyof typeof source, string>> = {
     'Algunos valores no son válidos. Revisa el formulario e inténtalo de nuevo.',
   'apiError.QUALITY_GATE_FAILED': 'Una puerta de calidad no se ha superado.',
   'apiError.APPROVAL_REQUIRED': 'Esta acción necesita antes una aprobación.',
+  'apiError.TEST_CASE_NOT_APPROVED':
+    'Este proyecto exige casos de prueba aprobados. Sin aprobar en su versión actual: {cases}.',
   'apiError.RATE_LIMITED': 'Demasiadas peticiones. Espera un momento e inténtalo de nuevo.',
   'apiError.PLAN_LIMIT_REACHED': 'Has alcanzado el límite de tu plan.',
   'apiError.INTEGRATION_NOT_CONFIGURED': 'Esta integración no está configurada.',

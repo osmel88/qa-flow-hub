@@ -227,4 +227,21 @@ describe('decideReadiness', () => {
       ]);
     });
   });
+
+  it('warns, never blocks, about unapproved cases only when review is required', () => {
+    const testCase = { kind: 'test_case' as const, id: 'TC-1', label: 'TC-1' };
+    expect(decideReadiness(facts()).decision).toBe('go');
+    const outcome = decideReadiness(
+      facts({ review: { notApproved: [testCase], highRiskNotApproved: [testCase] } }),
+    );
+    expect(outcome.decision).toBe('go_with_risks');
+    expect(outcome.blockers).toEqual([]);
+    expect(outcome.warnings.map((w) => [w.code, w.source, w.count])).toEqual([
+      ['cases_not_approved', 'review', 1],
+      ['high_risk_not_approved', 'review', 1],
+    ]);
+    expect(
+      decideReadiness(facts({ review: { notApproved: [], highRiskNotApproved: [] } })).decision,
+    ).toBe('go');
+  });
 });

@@ -20,6 +20,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
 import { FlakyService } from '../flaky/flaky.service';
 import { RiskService } from '../risk/risk.service';
+import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { TestCyclesService } from '../test-plans/test-cycles.service';
 import { TestPlansService } from '../test-plans/test-plans.service';
 import { QualityGatesService } from './quality-gates.service';
@@ -45,6 +46,7 @@ export class ReleaseReadinessService {
     private readonly cycles: TestCyclesService,
     private readonly flaky: FlakyService,
     private readonly risk: RiskService,
+    private readonly reviewPolicy: TestCaseReviewPolicyService,
     private readonly readiness: ReleaseReadinessRepository,
     private readonly prisma: PrismaService,
   ) {}
@@ -153,6 +155,7 @@ export class ReleaseReadinessService {
     }));
 
     const risk = await this.risk.releaseFacts(release.projectId, releaseId, trace.rows, data.cases);
+    const { reviewRequired } = await this.reviewPolicy.policy(release.projectId);
 
     const facts: ReadinessFacts = {
       gates: gateRows,
@@ -170,6 +173,14 @@ export class ReleaseReadinessService {
       flaky: risky,
       exploratory: { incomplete: incompleteSessions, openFindings },
       risk: risk.facts,
+      ...(reviewRequired
+        ? {
+            review: {
+              notApproved: risk.review.notApproved,
+              highRiskNotApproved: risk.review.highRiskNotApproved,
+            },
+          }
+        : {}),
     };
     const outcome = decideReadiness(facts);
     const total = trace.rows.length;
@@ -227,6 +238,13 @@ export class ReleaseReadinessService {
           convertedFindings: findings.filter((f) => f.defectId !== null).length,
         },
         risk: risk.metrics,
+        review: reviewRequired
+          ? {
+              approved: risk.review.approved,
+              notApproved: risk.review.notApproved.length,
+              highRiskNotApproved: risk.review.highRiskNotApproved.length,
+            }
+          : null,
       },
       thresholds: { minVerdicts: READINESS_MIN_VERDICTS, maxFailedRate: READINESS_MAX_FAILED_RATE },
       computedAt: new Date().toISOString(),

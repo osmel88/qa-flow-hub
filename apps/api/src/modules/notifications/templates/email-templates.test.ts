@@ -113,4 +113,26 @@ describe('email templates', () => {
     expect(mail.text).toContain('Tom & Jerry "quoted"');
     expect(escapeHtml(`<a href='x'>&</a>`)).toBe('&lt;a href=&#39;x&#39;&gt;&amp;&lt;/a&gt;');
   });
+
+  it('renders the three test case review emails with the case link', () => {
+    const vars = {
+      recipientName: 'Ada',
+      actorName: 'Grace',
+      organizationName: 'Acme',
+      projectName: 'Shop',
+      caseTitle: 'SHOP-C-1 — Pay',
+      version: 2,
+      comment: 'Add <step> 3',
+      caseUrl: 'https://app.local/test-cases/c1',
+    };
+    const requested = renderEmail('test_case_review_requested', { ...vars, comment: '' });
+    expect(requested.subject).toBe('[Shop] Review requested: SHOP-C-1 — Pay (version 2)');
+    expect(requested.text).toContain('Grace asked you to review version 2');
+    const changes = renderEmail('test_case_review_changes_requested', vars);
+    expect(changes.text).toContain('Comment: Add <step> 3');
+    expect(changes.html).toContain('Add &lt;step&gt; 3');
+    const approved = renderEmail('test_case_review_approved', vars);
+    expect(approved.subject).toBe('[Shop] Approved: SHOP-C-1 — Pay (version 2)');
+    expect(approved.html).toContain('href="https://app.local/test-cases/c1"');
+  });
 });

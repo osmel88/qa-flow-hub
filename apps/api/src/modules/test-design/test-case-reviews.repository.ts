@@ -45,6 +45,8 @@ export class TestCaseReviewsRepository extends TenantAwareRepository {
       version: number;
       note: string | null;
       submittedById: string;
+      approvalMode: string;
+      requiredApprovals: number;
     },
     reviewerIds: readonly string[],
     tx: PrismaTransaction,

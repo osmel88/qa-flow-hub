@@ -117,4 +117,10 @@ export const risk = {
   'risk.unlinkTestCaseLabel': 'Unlink {key}',
   'risk.couldNotLink': 'The test case link could not be updated.',
   'risk.change.unknown': 'source not recorded',
+  'risk.review.approved': 'Review: version {version} is approved (0 points).',
+  'risk.review.notApproved': 'Review: version {version} is not approved (0 points).',
+  'risk.review.outdated':
+    'Review: version {version} is newer than the approved version {approved} (0 points).',
+  'risk.review.operational':
+    'Operational risk: a high or critical case is used without an approval of its current version.',
 } as const;

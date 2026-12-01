@@ -113,11 +113,42 @@ rule above is enforced server-side and covered by
 `apps/api/test/test-case-reviews.int-spec.ts`, which runs as `qaflow_app`
 so RLS is exercised.
 
+## 7. Policy and enforcement (debt fix)
+
+A project policy row (`test_case_review_settings`) turns the review state into
+a rule. The design choices:
+
+- **Absent row = old behaviour.** `TestCaseReviewPolicyService.policy()`
+  returns `DEFAULT_TEST_CASE_REVIEW_POLICY` (`reviewRequired: false`,
+  unanimous) when no row exists, so the migration changes nothing for
+  existing projects.
+- **A small module of its own.** `TestCaseReviewPolicyModule` depends only on
+  projects; plans, cycles, runs and readiness import it without importing
+  each other, which avoids a module cycle.
+- **Check where scope becomes controlled.** `assertApproved()` runs inside the
+  transaction of the action that adds or freezes scope (plan create/update,
+  start, refresh; cycle start; attaching a run; adding cases to or starting a
+  run of a plan), so a case cannot change between the check and the write.
+- **A typed error, not a boolean.** `TestCaseNotApprovedError` (409
+  `TEST_CASE_NOT_APPROVED`) lists the refused cases in `details` by key; the
+  Web names them in any language from `details`, not from the English text.
+- **Snapshot the rule on the round.** `approvalMode` and
+  `requiredApprovals` are copied onto `test_case_reviews` at submission, so
+  changing the policy cannot approve or reopen a round retroactively.
+  `roundOutcome(decisions, policy)` stays a pure function.
+- **Notify after commit.** Review transitions return the event to publish
+  and the service publishes it after the transaction, like the other domain
+  events; `NotificationsService` owns recipients' preferences
+  (`testCaseReviews`) and access checks.
+- **Signals, not weights.** The review state reaches risk as a 0-point
+  `review` signal and readiness as warnings only when review is required, so
+  no score of an existing project moves.
+
 ## Exercises
 
-1. Add an "N of M approvals" policy per project. Where does the threshold
-   live, and what happens to open rounds when it changes?
-2. Make plans optionally refuse unapproved cases. How do you keep existing
-   plans (full of `draft` cases) working?
+1. Add an audited admin exception to the self-approval policy. Which new
+   value, and which audit entry proves it was used?
+2. Control standalone runs too. Which projects would break, and how would
+   you tell them before turning it on?
 3. Diff versions so that a priority change does not invalidate an approval.
    Which fields are "content" for an approver?

@@ -20,6 +20,8 @@ import type {
   TestCaseVersionSummaryView,
   TestCaseVersionView,
   TestCaseReviewStateView,
+  TestCaseReviewSettingsInput,
+  TestCaseReviewSettingsView,
   ReviewUserRef,
   SubmitTestCaseReviewInput,
   DecideTestCaseReviewInput,
@@ -1181,4 +1183,10 @@ export const testCaseReviewsApi = {
       method: 'POST',
       body: { body },
     }),
+  settings: (projectId: string) =>
+    apiFetch<TestCaseReviewSettingsView>(
+      `/test-case-review-settings?projectId=${encodeURIComponent(projectId)}`,
+    ),
+  updateSettings: (body: TestCaseReviewSettingsInput) =>
+    apiFetch<TestCaseReviewSettingsView>('/test-case-review-settings', { method: 'PUT', body }),
 };

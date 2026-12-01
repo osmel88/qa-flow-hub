@@ -9,6 +9,9 @@ export const NOTIFICATION_TYPES = [
   'defect_assignment',
   'defect_status_changed',
   'test_run_failed',
+  'test_case_review_requested',
+  'test_case_review_changes_requested',
+  'test_case_review_approved',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -26,6 +29,7 @@ export const NOTIFICATION_CATEGORIES = [
   'test_run_assignments',
   'defect_assignments',
   'status_changes',
+  'test_case_reviews',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -37,12 +41,16 @@ export const NOTIFICATION_CATEGORY_BY_TYPE: Record<NotificationType, Notificatio
   defect_assignment: 'defect_assignments',
   defect_status_changed: 'status_changes',
   test_run_failed: 'status_changes',
+  test_case_review_requested: 'test_case_reviews',
+  test_case_review_changes_requested: 'test_case_reviews',
+  test_case_review_approved: 'test_case_reviews',
 };
 
 export const OPTIONAL_NOTIFICATION_CATEGORIES = [
   'test_run_assignments',
   'defect_assignments',
   'status_changes',
+  'test_case_reviews',
 ] as const satisfies readonly NotificationCategory[];
 export type OptionalNotificationCategory = (typeof OPTIONAL_NOTIFICATION_CATEGORIES)[number];
 
@@ -76,6 +84,7 @@ export const updateNotificationPreferencesSchema = z
     testRunAssignments: z.boolean().optional(),
     defectAssignments: z.boolean().optional(),
     statusChanges: z.boolean().optional(),
+    testCaseReviews: z.boolean().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
@@ -88,6 +97,7 @@ export interface NotificationPreferencesView {
   testRunAssignments: boolean;
   defectAssignments: boolean;
   statusChanges: boolean;
+  testCaseReviews: boolean;
   updatedAt: string | null;
 }
 

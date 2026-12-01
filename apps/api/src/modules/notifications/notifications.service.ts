@@ -27,6 +27,8 @@ import {
   InvitationIssuedEvent,
   PasswordChangedEvent,
   PasswordResetRequestedEvent,
+  TestCaseReviewClosedEvent,
+  TestCaseReviewRequestedEvent,
   TestRunCasesAssignedEvent,
   TestRunCompletedEvent,
 } from '../../events/domain-events';
@@ -87,6 +89,7 @@ const PREFERENCE_FIELD: Record<OptionalNotificationCategory, keyof NotificationP
   test_run_assignments: 'testRunAssignments',
   defect_assignments: 'defectAssignments',
   status_changes: 'statusChanges',
+  test_case_reviews: 'testCaseReviews',
 };
 
 /**
@@ -147,6 +150,27 @@ export class NotificationsService {
   onDefectAssigned(event: DefectAssignedEvent): Promise<void> {
     return this.tenant.runForOrganization(event.organizationId, () =>
       this.handleDefectAssigned(event),
+    );
+  }
+
+  @OnEvent('test_case.review.requested', { promisify: true })
+  onTestCaseReviewRequested(event: TestCaseReviewRequestedEvent): Promise<void> {
+    return this.tenant.runForOrganization(event.organizationId, () =>
+      this.handleTestCaseReview(event, 'test_case_review_requested', event.reviewerUserIds, ''),
+    );
+  }
+
+  @OnEvent('test_case.review.closed', { promisify: true })
+  onTestCaseReviewClosed(event: TestCaseReviewClosedEvent): Promise<void> {
+    return this.tenant.runForOrganization(event.organizationId, () =>
+      this.handleTestCaseReview(
+        event,
+        event.outcome === 'approved'
+          ? 'test_case_review_approved'
+          : 'test_case_review_changes_requested',
+        event.recipientUserIds,
+        event.comment ?? '',
+      ),
     );
   }
 
@@ -332,6 +356,61 @@ export class NotificationsService {
           projectId: event.projectId,
           fromStatus: event.fromStatus,
           toStatus: event.toStatus,
+          actorUserId: event.actorUserId,
+        },
+      });
+    }
+  }
+
+  /** Reviewers on submission; submitter and version author when the round closes. */
+  private async handleTestCaseReview(
+    event: {
+      organizationId: string;
+      projectId: string;
+      testCaseId: string;
+      reviewId: string;
+      version: number;
+      actorUserId: string;
+    },
+    type:
+      | 'test_case_review_requested'
+      | 'test_case_review_changes_requested'
+      | 'test_case_review_approved',
+    recipientIds: readonly string[],
+    comment: string,
+  ): Promise<void> {
+    const [actor, organization, project, testCase] = await Promise.all([
+      this.notifications.findUser(event.actorUserId),
+      this.notifications.findOrganizationName(event.organizationId),
+      this.notifications.findProjectName(event.organizationId, event.projectId),
+      this.notifications.findTestCase(event.organizationId, event.testCaseId),
+    ]);
+    if (testCase === null) return;
+    for (const userId of new Set(recipientIds)) {
+      if (userId === event.actorUserId) continue;
+      const recipient = await this.notifications.findUser(userId);
+      if (recipient === null) continue;
+      await this.deliver({
+        type,
+        organizationId: event.organizationId,
+        recipient: asRecipient(recipient),
+        dedupeKey: `${type}:${event.reviewId}:${userId}`,
+        vars: {
+          recipientName: recipient.fullName,
+          actorName: actor?.fullName ?? 'A teammate',
+          organizationName: organization?.name ?? '',
+          projectName: project?.name ?? '',
+          caseTitle: `${testCase.key} — ${testCase.title}`,
+          version: event.version,
+          comment,
+          caseUrl: `${this.config.webBaseUrl}/test-cases/${event.testCaseId}`,
+        },
+        metadata: {
+          entityType: 'test_case',
+          entityId: event.testCaseId,
+          testCaseKey: testCase.key,
+          reviewId: event.reviewId,
+          projectId: event.projectId,
           actorUserId: event.actorUserId,
         },
       });
@@ -653,6 +732,7 @@ export class NotificationsService {
         ? {}
         : { defectAssignments: input.defectAssignments }),
       ...(input.statusChanges === undefined ? {} : { statusChanges: input.statusChanges }),
+      ...(input.testCaseReviews === undefined ? {} : { testCaseReviews: input.testCaseReviews }),
     });
     const after = toPreferencesView(updated);
     await this.audit.record({
@@ -735,6 +815,7 @@ function toPreferencesView(row: NotificationPreference | null): NotificationPref
         testRunAssignments: true,
         defectAssignments: true,
         statusChanges: true,
+        testCaseReviews: true,
         updatedAt: null,
       }
     : {
@@ -742,6 +823,7 @@ function toPreferencesView(row: NotificationPreference | null): NotificationPref
         testRunAssignments: row.testRunAssignments,
         defectAssignments: row.defectAssignments,
         statusChanges: row.statusChanges,
+        testCaseReviews: row.testCaseReviews,
         updatedAt: row.updatedAt.toISOString(),
       };
 }
@@ -755,6 +837,7 @@ function diff(
     'testRunAssignments',
     'defectAssignments',
     'statusChanges',
+    'testCaseReviews',
   ] as const;
   const changes: Record<string, { from: boolean; to: boolean }> = {};
   for (const key of keys) {

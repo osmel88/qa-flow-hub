@@ -14,14 +14,17 @@ import {
   SetTestCaseReviewersInput,
   SubmitTestCaseReviewInput,
   TestCaseReviewRoundView,
+  TestCaseApprovalMode,
   TestCaseReviewStateView,
   approvalOutdated,
   roundOutcome,
 } from '@qa-flow-hub/shared';
+import { DomainEventsPublisher, TestCaseReviewClosedEvent } from '../../events/domain-events';
 import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { TestCaseReviewPolicyService } from './test-case-review-policy.service';
 import { RoundWithRelations, TestCaseReviewsRepository } from './test-case-reviews.repository';
 import { TestDesignRepository } from './test-design.repository';
 
@@ -30,9 +33,11 @@ const ENTITY = 'TestCaseReview';
 /**
  * Review & approval of test cases (S7-F10). Rules (docs/stage-7-roadmap.md):
  * reviewers hold `test_design.approve` and are neither the submitter nor the
- * author of the submitted version; approval is unanimous; any change request
- * closes the round; a new content version supersedes an open round and
- * invalidates an approval without deleting its history.
+ * author of the submitted version (self-approval policy `forbidden`, no
+ * bypass); a round is approved unanimously or by the project's minimum
+ * approvals, snapshotted at submission; any change request closes the round;
+ * a new content version supersedes an open round and invalidates an approval
+ * without deleting its history.
  */
 @Injectable()
 export class TestCaseReviewsService {
@@ -42,6 +47,8 @@ export class TestCaseReviewsService {
     private readonly access: ProjectAccessService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly policies: TestCaseReviewPolicyService,
+    private readonly events: DomainEventsPublisher,
   ) {}
 
   async state(id: string): Promise<TestCaseReviewStateView> {
@@ -58,6 +65,7 @@ export class TestCaseReviewsService {
       approvalOutdated: approvalOutdated(testCase.version, testCase.approvedVersion),
       current,
       history: views,
+      policy: await this.policies.policy(testCase.projectId),
     };
   }
 
@@ -88,7 +96,7 @@ export class TestCaseReviewsService {
     userId: string,
   ): Promise<TestCaseReviewStateView> {
     const visible = await this.requireCase(id);
-    await this.prisma.runInTransaction(async (tx) => {
+    const submitted = await this.prisma.runInTransaction(async (tx) => {
       const locked = await this.lock(id, input.version, tx);
       if (
         locked.reviewStatus !== TestCaseReviewStatus.draft &&
@@ -100,6 +108,12 @@ export class TestCaseReviewsService {
       }
       const author = (await this.reviews.versionAuthor(id, locked.version, tx))?.authorId ?? null;
       await this.assertReviewers(visible.projectId, input.reviewerIds, [userId, author]);
+      const policy = await this.policies.policy(visible.projectId, tx);
+      assertEnoughReviewers(
+        policy.approvalMode,
+        policy.requiredApprovals,
+        input.reviewerIds.length,
+      );
       const round = await this.reviews.createRound(
         {
           projectId: locked.projectId,
@@ -107,6 +121,8 @@ export class TestCaseReviewsService {
           version: locked.version,
           note: input.note ?? null,
           submittedById: userId,
+          approvalMode: policy.approvalMode,
+          requiredApprovals: policy.requiredApprovals,
         },
         input.reviewerIds,
         tx,
@@ -121,8 +137,18 @@ export class TestCaseReviewsService {
           version: locked.version,
           reviewerIds: input.reviewerIds,
           reviewStatus: { from: locked.reviewStatus, to: 'in_review' },
+          approvalMode: policy.approvalMode,
+          requiredApprovals: policy.requiredApprovals,
         },
       );
+      return { organizationId: locked.organizationId, reviewId: round.id, version: locked.version };
+    });
+    await this.events.publish('test_case.review.requested', {
+      ...submitted,
+      projectId: visible.projectId,
+      testCaseId: id,
+      reviewerUserIds: input.reviewerIds,
+      actorUserId: userId,
     });
     return this.state(id);
   }
@@ -133,7 +159,7 @@ export class TestCaseReviewsService {
     userId: string,
   ): Promise<TestCaseReviewStateView> {
     const visible = await this.requireCase(id);
-    await this.prisma.runInTransaction(async (tx) => {
+    const changed = await this.prisma.runInTransaction(async (tx) => {
       const locked = await this.lock(id, undefined, tx);
       const round = await this.requireOpenRound(id, tx);
       const author = (await this.reviews.versionAuthor(id, round.version, tx))?.authorId ?? null;
@@ -141,6 +167,11 @@ export class TestCaseReviewsService {
         round.submittedById,
         author,
       ]);
+      assertEnoughReviewers(
+        round.approvalMode as TestCaseApprovalMode,
+        round.requiredApprovals,
+        input.reviewerIds.length,
+      );
       const active = round.reviewers.filter((reviewer) => reviewer.removedAt === null);
       const removed = active.filter((reviewer) => !input.reviewerIds.includes(reviewer.userId));
       const added = input.reviewerIds.filter(
@@ -154,8 +185,27 @@ export class TestCaseReviewsService {
         removed: removed.map((reviewer) => reviewer.userId),
         by: userId,
       });
-      await this.settle(locked, round.id, tx);
+      const closed = await this.settle(locked, round.id, tx, userId, null);
+      return {
+        requested: {
+          organizationId: locked.organizationId,
+          reviewId: round.id,
+          version: round.version,
+          reviewerUserIds: added,
+        },
+        closed,
+      };
     });
+    if (changed.requested.reviewerUserIds.length > 0) {
+      await this.events.publish('test_case.review.requested', {
+        ...changed.requested,
+        projectId: visible.projectId,
+        testCaseId: id,
+        actorUserId: userId,
+      });
+    }
+    if (changed.closed !== null)
+      await this.events.publish('test_case.review.closed', changed.closed);
     return this.state(id);
   }
 
@@ -182,7 +232,7 @@ export class TestCaseReviewsService {
   ): Promise<TestCaseReviewStateView> {
     const visible = await this.requireCase(id);
     await this.access.assertPermission(visible.projectId, 'test_design.approve');
-    await this.prisma.runInTransaction(async (tx) => {
+    const closed = await this.prisma.runInTransaction(async (tx) => {
       const locked = await this.lock(id, input.version, tx);
       const round = await this.requireOpenRound(id, tx);
       if (round.version !== locked.version) {
@@ -210,8 +260,9 @@ export class TestCaseReviewsService {
           : `Requested changes on ${locked.key} version ${round.version}`,
         { testCaseId: id, version: round.version, decision: input.decision },
       );
-      await this.settle(locked, round.id, tx);
+      return this.settle(locked, round.id, tx, userId, input.comment ?? null);
     });
+    if (closed !== null) await this.events.publish('test_case.review.closed', closed);
     return this.state(id);
   }
 
@@ -277,14 +328,27 @@ export class TestCaseReviewsService {
     }
   }
 
-  /** Closes the round when its decisions settle it and updates the case. */
-  private async settle(locked: TestCase, roundId: string, tx: PrismaTransaction): Promise<void> {
+  /**
+   * Closes the round when its decisions settle it and updates the case;
+   * returns the notification to publish once the transaction commits.
+   */
+  private async settle(
+    locked: TestCase,
+    roundId: string,
+    tx: PrismaTransaction,
+    actorUserId: string,
+    comment: string | null,
+  ): Promise<TestCaseReviewClosedEvent | null> {
     const round = await this.reviews.openRound(locked.id, tx);
-    if (round === null || round.id !== roundId) return;
+    if (round === null || round.id !== roundId) return null;
     const outcome = roundOutcome(
       round.reviewers.filter((reviewer) => reviewer.removedAt === null).map((r) => r.decision),
+      {
+        approvalMode: round.approvalMode as TestCaseApprovalMode,
+        requiredApprovals: round.requiredApprovals,
+      },
     );
-    if (outcome === 'open') return;
+    if (outcome === 'open') return null;
     await this.reviews.closeRound(round.id, outcome, tx);
     if (outcome === 'approved') {
       await this.reviews.setCaseReview(
@@ -308,6 +372,23 @@ export class TestCaseReviewsService {
       version: round.version,
       reviewStatus: { from: 'in_review', to: outcome },
     });
+    const author = (await this.reviews.versionAuthor(locked.id, round.version, tx))?.authorId;
+    const recipients = [
+      ...new Set(
+        [round.submittedById, author].filter((id): id is string => typeof id === 'string'),
+      ),
+    ].filter((id) => id !== actorUserId);
+    return {
+      organizationId: locked.organizationId,
+      projectId: locked.projectId,
+      testCaseId: locked.id,
+      reviewId: round.id,
+      version: round.version,
+      outcome,
+      recipientUserIds: recipients,
+      actorUserId,
+      comment,
+    };
   }
 
   private async assertReviewers(
@@ -396,6 +477,8 @@ function toRoundView(round: RoundWithRelations): TestCaseReviewRoundView {
     submittedBy: round.submittedBy,
     submittedAt: round.submittedAt.toISOString(),
     closedAt: round.closedAt?.toISOString() ?? null,
+    approvalMode: round.approvalMode as TestCaseApprovalMode,
+    requiredApprovals: round.requiredApprovals,
     reviewers: round.reviewers.map((reviewer) => ({
       user: reviewer.user,
       decision: reviewer.decision,
@@ -410,4 +493,17 @@ function toRoundView(round: RoundWithRelations): TestCaseReviewRoundView {
       createdAt: comment.createdAt.toISOString(),
     })),
   };
+}
+
+/** A minimum-approvals round needs at least that many reviewers to be closable. */
+function assertEnoughReviewers(
+  mode: TestCaseApprovalMode,
+  requiredApprovals: number,
+  reviewers: number,
+): void {
+  if (mode === 'minimum' && reviewers < requiredApprovals) {
+    throw new ValidationError(
+      `This project needs ${requiredApprovals} approvals: choose at least ${requiredApprovals} reviewers`,
+    );
+  }
 }

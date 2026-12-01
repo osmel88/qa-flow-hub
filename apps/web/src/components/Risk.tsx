@@ -242,6 +242,24 @@ export function RiskPanel({
                 {risk.data.assessment.rationale !== null && ` — ${risk.data.assessment.rationale}`}
               </p>
             )}
+            {risk.data.review !== undefined && (
+              <p data-testid="risk-review-signal">
+                {risk.data.review.approved
+                  ? t('risk.review.approved', { version: risk.data.review.currentVersion })
+                  : risk.data.review.outdated && risk.data.review.approvedVersion !== null
+                    ? t('risk.review.outdated', {
+                        version: risk.data.review.currentVersion,
+                        approved: risk.data.review.approvedVersion,
+                      })
+                    : t('risk.review.notApproved', { version: risk.data.review.currentVersion })}
+                {risk.data.review.operational && (
+                  <>
+                    {' '}
+                    <strong>{t('risk.review.operational')}</strong>
+                  </>
+                )}
+              </p>
+            )}
             <FactorTable view={risk.data} />
             <RiskHistory type={type} id={id} />
             {can('risk.manage') && (

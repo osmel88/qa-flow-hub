@@ -60,6 +60,15 @@ const PREFERENCES: ReadonlyArray<{ key: PreferenceKey; label: string; hint: stri
       return t('profile.whenADefectYouReported');
     },
   },
+  {
+    key: 'testCaseReviews',
+    get label() {
+      return t('profile.testCaseReviews');
+    },
+    get hint() {
+      return t('profile.whenAReviewConcernsYou');
+    },
+  },
 ];
 
 function NotificationPreferences(): React.JSX.Element {
@@ -82,6 +91,7 @@ function NotificationPreferences(): React.JSX.Element {
           testRunAssignments: body.testRunAssignments ?? previous.testRunAssignments,
           defectAssignments: body.defectAssignments ?? previous.defectAssignments,
           statusChanges: body.statusChanges ?? previous.statusChanges,
+          testCaseReviews: body.testCaseReviews ?? previous.testCaseReviews,
           updatedAt: previous.updatedAt,
         });
       }

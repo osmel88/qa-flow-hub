@@ -12,6 +12,10 @@ export interface RiskEntityRow {
   title: string;
   priority: string;
   updatedAt: Date;
+  /** Test cases only (S7-F10 review signal). */
+  version?: number;
+  reviewStatus?: 'draft' | 'in_review' | 'approved' | 'changes_requested';
+  approvedVersion?: number | null;
 }
 
 const ENTITY_SELECT = {
@@ -61,7 +65,7 @@ export class RiskRepository extends TenantAwareRepository {
       case 'test_case':
         return this.prisma.testCase.findMany({
           where: { ...base, archivedAt: null },
-          select: ENTITY_SELECT,
+          select: { ...ENTITY_SELECT, version: true, reviewStatus: true, approvedVersion: true },
           orderBy: { key: 'asc' },
         });
     }

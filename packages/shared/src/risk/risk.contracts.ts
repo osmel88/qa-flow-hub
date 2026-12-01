@@ -374,11 +374,28 @@ export interface RiskAssessmentView {
   updatedBy: { id: string; fullName: string } | null;
 }
 
+/**
+ * Review state of a test case as an informational risk signal (S7-F10 debt).
+ * It adds 0 points to the score: `operational` flags a high/critical case
+ * that is not approved at its current version, `outdated` a newer version
+ * waiting for a new approval.
+ */
+export interface RiskReviewSignal {
+  reviewStatus: 'draft' | 'in_review' | 'approved' | 'changes_requested';
+  currentVersion: number;
+  approvedVersion: number | null;
+  approved: boolean;
+  outdated: boolean;
+  operational: boolean;
+}
+
 export interface RiskView extends RiskEvaluation {
   entity: RiskEntityRef;
   assessment: RiskAssessmentView;
   /** Linked test cases used by the derived factors. */
   linkedCases: number;
+  /** Test cases only. */
+  review?: RiskReviewSignal;
 }
 
 export interface RiskSummaryView {

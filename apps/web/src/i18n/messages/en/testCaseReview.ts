@@ -42,9 +42,32 @@ export const testCaseReview = {
   'testCaseReview.unknown': 'unknown',
   'testCaseReview.archived': 'An archived case is read-only. Restore it to review it.',
   'testCaseReview.actionFailed': 'The review action failed.',
-  'testCaseReview.selfRule':
-    'The author and the submitter of a version cannot approve it. Every reviewer must approve; one change request closes the review.',
   'testCaseReview.filter': 'Review status',
   'testCaseReview.filterAll': 'All',
   'testCaseReview.column': 'Review',
+  'testCaseReview.policy.unanimous': 'Policy: every reviewer must approve.',
+  'testCaseReview.policy.minimum':
+    'Policy: {count, plural, one {# approval closes} other {# approvals close}} the review; choose at least that many reviewers.',
+  'testCaseReview.policy.required':
+    'Review is required: plans, cycles and runs of a plan only accept cases approved at their current version.',
+  'testCaseReview.policy.optional': 'Review is optional in this project.',
+  'testCaseReview.policy.self':
+    'Self-approval is forbidden: the author and the submitter of a version cannot approve it.',
+  'testCaseReview.roundPolicy.unanimous': 'Every reviewer must approve',
+  'testCaseReview.roundPolicy.minimum': '{count} approvals needed',
+  'testCaseReview.settings.heading': 'Review policy',
+  'testCaseReview.settings.reviewRequired': 'Require approved test cases',
+  'testCaseReview.settings.reviewRequiredHint':
+    'Plans and cycles refuse to add or start with cases not approved at their current version.',
+  'testCaseReview.settings.approvalMode': 'Approval rule',
+  'testCaseReview.settings.mode.unanimous': 'Unanimous',
+  'testCaseReview.settings.mode.minimum': 'Minimum number of approvals',
+  'testCaseReview.settings.requiredApprovals': 'Required approvals',
+  'testCaseReview.settings.save': 'Save policy',
+  'testCaseReview.settings.saved': 'Review policy saved.',
+  'testCaseReview.settings.readOnly': 'Only project managers and above can change the policy.',
+  'testCaseReview.settings.failed': 'The review policy could not be saved.',
+  'testCaseReview.pending.notice':
+    'Review is required: {count, plural, one {# case is} other {# cases are}} not approved at their current version, so this cannot start until {count, plural, one {it is} other {they are}} approved.',
+  'testCaseReview.pending.none': 'Review is required: every case in scope is approved.',
 } as const;

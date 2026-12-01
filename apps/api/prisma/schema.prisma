@@ -276,6 +276,9 @@ enum NotificationType {
   defect_assignment
   defect_status_changed
   test_run_failed
+  test_case_review_requested
+  test_case_review_changes_requested
+  test_case_review_approved
 }
 
 /// S2-F11. Mirrors the provider's subscription lifecycle (Stripe's names).
@@ -534,6 +537,7 @@ model Organization {
   approvalRules          ReleaseApprovalRule[]
   codeReviews            CodeReview[]
   codeReviewSettings     CodeReviewSetting[]
+  testCaseReviewSettings TestCaseReviewSetting[]
   defectWorkflows        DefectWorkflow[]
 
   testPlans TestPlan[]
@@ -665,6 +669,7 @@ model Project {
   approvalRules          ReleaseApprovalRule[]
   codeReviews            CodeReview[]
   codeReviewSetting      CodeReviewSetting?
+  testCaseReviewSetting  TestCaseReviewSetting?
   defectWorkflow         DefectWorkflow?
 
   testPlans TestPlan[]
@@ -1312,6 +1317,7 @@ model NotificationPreference {
   testRunAssignments Boolean @default(true)
   defectAssignments  Boolean @default(true)
   statusChanges      Boolean @default(true)
+  testCaseReviews    Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2675,16 +2681,19 @@ model WorkItemTestCase {
 
 /// S7-F10. One submission of a case version for review; never deleted.
 model TestCaseReview {
-  id             String                    @id @default(cuid())
-  organizationId String
-  projectId      String
-  testCaseId     String
-  version        Int
-  status         TestCaseReviewRoundStatus @default(open)
-  note           String?
-  submittedById  String?
-  submittedAt    DateTime                  @default(now())
-  closedAt       DateTime?
+  id                String                    @id @default(cuid())
+  organizationId    String
+  projectId         String
+  testCaseId        String
+  version           Int
+  status            TestCaseReviewRoundStatus @default(open)
+  note              String?
+  submittedById     String?
+  submittedAt       DateTime                  @default(now())
+  closedAt          DateTime?
+  /// Policy snapshot at submission (S7-F10 debt): 'unanimous' | 'minimum'.
+  approvalMode      String                    @default("unanimous")
+  requiredApprovals Int                       @default(1)
 
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project      Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -2735,4 +2744,23 @@ model TestCaseReviewComment {
   @@index([reviewId, createdAt])
   @@index([organizationId])
   @@map("test_case_review_comments")
+}
+
+/// Review policy of a project (S7-F10 debt). No row = defaults: review not
+/// required, unanimous rounds, self-approval forbidden.
+model TestCaseReviewSetting {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId         String       @unique
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviewRequired    Boolean      @default(false)
+  approvalMode      String       @default("unanimous")
+  requiredApprovals Int          @default(1)
+  selfApproval      String       @default("forbidden")
+  updatedById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@map("test_case_review_settings")
 }

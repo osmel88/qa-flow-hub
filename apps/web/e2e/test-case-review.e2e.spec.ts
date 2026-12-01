@@ -4,8 +4,11 @@ import { expect, test } from '@playwright/test';
  * Test case review & approval (S7-F10): the owner writes a case and sends it
  * to a QA lead, who approves it. The list filters by review state; a content
  * edit leaves the approval on version 1 and returns the case to draft with a
- * "newer version" warning; the screens work in English and Spanish. The
- * separation-of-duties and stale-version rules are covered by integration tests.
+ * "newer version" warning; the screens work in English and Spanish. With the
+ * project policy "require approved test cases", a plan with the unapproved
+ * case cannot start and says why until the new version is approved. The
+ * separation-of-duties, N-of-M and stale-version rules are covered by
+ * integration tests.
  */
 const unique = Date.now();
 const owner = {
@@ -133,5 +136,49 @@ test('a case is sent for review, approved, and a new version invalidates the app
     await expect(review.getByRole('button', { name: 'Enviar a revisión' })).toBeVisible();
     await expect(review.getByRole('heading', { name: 'Histórico de decisiones' })).toBeVisible();
     await ownerPage.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
+  });
+
+  await test.step('with review required, a plan cannot start on the unapproved version', async () => {
+    await ownerPage.getByRole('link', { name: 'Test cases' }).click();
+    const settings = ownerPage.getByTestId('review-settings');
+    await settings.getByLabel('Require approved test cases').check();
+    await settings.getByRole('button', { name: 'Save policy' }).click();
+    await expect(settings.getByText('Review policy saved.')).toBeVisible();
+
+    await ownerPage.getByRole('link', { name: 'Test plans', exact: true }).click();
+    await ownerPage.getByLabel('Plan name').fill('Controlled plan');
+    await ownerPage.getByLabel('Plan suite').selectOption({ label: 'Checkout' });
+    await ownerPage.getByRole('button', { name: 'Create test plan' }).click();
+    await ownerPage.getByRole('link', { name: 'Controlled plan' }).click();
+    const notice = ownerPage.getByTestId('review-scope-notice');
+    await expect(notice).toContainText('1 case is not approved at their current version');
+    await ownerPage.getByRole('button', { name: 'Start plan' }).click();
+    await expect(ownerPage.getByRole('alert')).toContainText(
+      'This project requires approved test cases: TCR-C-1 is not approved at the current version',
+    );
+    await ownerPage.getByRole('combobox', { name: 'Language' }).selectOption('es');
+    await expect(notice).toContainText('1 caso no está aprobado en su versión actual');
+    await ownerPage.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
+  });
+
+  await test.step('once version 2 is approved the plan starts', async () => {
+    const planUrl = ownerPage.url();
+    await ownerPage.goto(caseUrl);
+    const review = ownerPage.getByTestId('case-review');
+    await review.getByRole('checkbox', { name: lead.fullName }).check();
+    await review.getByRole('button', { name: 'Send for review' }).click();
+    await expect(review.getByTestId('review-current')).toContainText('Reviewed version: v2');
+    await leadPage.goto(caseUrl);
+    await leadPage.getByTestId('case-review').getByRole('button', { name: 'Approve' }).click();
+    await expect(
+      leadPage.getByTestId('case-review').getByText(/Approved version: v2/),
+    ).toBeVisible();
+
+    await ownerPage.goto(planUrl);
+    await expect(ownerPage.getByTestId('review-scope-notice')).toContainText(
+      'every case in scope is approved',
+    );
+    await ownerPage.getByRole('button', { name: 'Start plan' }).click();
+    await expect(ownerPage.getByTestId('plan-status')).toHaveText('active');
   });
 });

@@ -269,10 +269,15 @@ export class TestCyclesService {
         }
         const scope = await this.scopeOf(cycle, tx);
         const { runIds, rows } = await this.cycles.runCases(id, tx);
+        const reviews = await this.plans.reviewStates(
+          scope.map((entry) => entry.testCaseId),
+          tx,
+        );
         const cases: Array<PlanCaseProgress & { inRun: boolean }> = scope.map((entry) =>
           caseProgress(
             entry,
             rows.filter((row) => row.testCaseId === entry.testCaseId),
+            reviews.get(entry.testCaseId) ?? null,
           ),
         );
         const defects = await this.plans.defects(

@@ -22,6 +22,7 @@ export interface TestCaseFilters {
   suiteId?: string;
   sectionId?: string;
   status?: Prisma.TestCaseWhereInput['status'];
+  reviewStatus?: Prisma.TestCaseWhereInput['reviewStatus'];
   type?: Prisma.TestCaseWhereInput['type'];
   priority?: Prisma.TestCaseWhereInput['priority'];
   automationStatus?: Prisma.TestCaseWhereInput['automationStatus'];
@@ -208,6 +209,7 @@ export class TestDesignRepository extends TenantAwareRepository {
       ...(filters.suiteId === undefined ? {} : { suiteId: filters.suiteId }),
       ...(filters.sectionId === undefined ? {} : { sectionId: filters.sectionId }),
       ...(filters.status === undefined ? {} : { status: filters.status }),
+      ...(filters.reviewStatus === undefined ? {} : { reviewStatus: filters.reviewStatus }),
       ...(filters.type === undefined ? {} : { type: filters.type }),
       ...(filters.priority === undefined ? {} : { priority: filters.priority }),
       ...(filters.automationStatus === undefined

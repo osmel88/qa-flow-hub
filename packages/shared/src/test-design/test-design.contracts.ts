@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  TEST_CASE_REVIEW_STATUSES,
+  type TestCaseReviewStatus,
+} from './test-case-review.contracts.js';
 import type { DatasetRowView, TestParameterView } from './test-parameters.contracts.js';
 import { paginationQuerySchema } from '../common/pagination.js';
 import { PRIORITIES, tagsSchema } from '../requirements/requirement.contracts.js';
@@ -189,6 +193,7 @@ export const listTestCasesQuerySchema = paginationQuerySchema
     suiteId: z.string().min(1).optional(),
     sectionId: z.string().min(1).optional(),
     status: z.enum(TEST_CASE_STATUSES).optional(),
+    reviewStatus: z.enum(TEST_CASE_REVIEW_STATUSES).optional(),
     type: z.enum(TEST_CASE_TYPES).optional(),
     priority: z.enum(PRIORITIES).optional(),
     automationStatus: z.enum(AUTOMATION_STATUSES).optional(),
@@ -221,6 +226,9 @@ export interface TestCaseView {
   estimateMinutes: number | null;
   tags: string[];
   version: number;
+  /** S7-F10: review state and the last approved version (kept when outdated). */
+  reviewStatus: TestCaseReviewStatus;
+  approvedVersion: number | null;
   customFields: CustomFieldValues;
   archivedAt: string | null;
   createdById: string | null;

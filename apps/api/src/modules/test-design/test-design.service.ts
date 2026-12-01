@@ -55,6 +55,7 @@ import {
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { TraceabilityLinksRepository } from '../traceability/traceability-links.repository';
+import { TestCaseReviewsService } from './test-case-reviews.service';
 import { TestDesignRepository, VersionWithAuthor } from './test-design.repository';
 
 /**
@@ -73,6 +74,7 @@ export class TestDesignService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly customValues: CustomFieldValuesService,
+    private readonly reviewFlow: TestCaseReviewsService,
   ) {}
 
   // --- Suites --------------------------------------------------------------
@@ -350,6 +352,7 @@ export class TestDesignService {
       ...(query.suiteId === undefined ? {} : { suiteId: query.suiteId }),
       ...(query.sectionId === undefined ? {} : { sectionId: query.sectionId }),
       ...(query.status === undefined ? {} : { status: query.status }),
+      ...(query.reviewStatus === undefined ? {} : { reviewStatus: query.reviewStatus }),
       ...(query.type === undefined ? {} : { type: query.type }),
       ...(query.priority === undefined ? {} : { priority: query.priority }),
       ...(query.automationStatus === undefined ? {} : { automationStatus: query.automationStatus }),
@@ -446,6 +449,7 @@ export class TestDesignService {
           { authorId: userId, changeReason: input.changeReason ?? null },
           tx,
         );
+        await this.reviewFlow.onNewVersion(locked, locked.version + 1, tx);
       }
 
       await this.audit.record(
@@ -479,7 +483,7 @@ export class TestDesignService {
     this.assertEditable(testCase);
 
     await this.prisma.runInTransaction(async (tx) => {
-      await this.lockEditable(id, input.version, tx);
+      const locked = await this.lockEditable(id, input.version, tx);
       if (sameSteps(await this.repository.listSteps(id, tx), input.steps)) {
         return;
       }
@@ -490,6 +494,7 @@ export class TestDesignService {
         { authorId: userId, changeReason: input.changeReason ?? null },
         tx,
       );
+      await this.reviewFlow.onNewVersion(locked, locked.version + 1, tx);
       await this.audit.record(
         {
           action: AuditAction.update,
@@ -585,6 +590,7 @@ export class TestDesignService {
         },
         tx,
       );
+      await this.reviewFlow.onNewVersion(locked, locked.version + 1, tx);
       await this.audit.record(
         {
           action: AuditAction.restore,
@@ -671,6 +677,7 @@ export class TestDesignService {
         { authorId: userId, changeReason: input.changeReason ?? null },
         tx,
       );
+      await this.reviewFlow.onNewVersion(locked, locked.version + 1, tx);
       await this.audit.record(
         {
           action: AuditAction.update,
@@ -1137,6 +1144,8 @@ export function toTestCaseView(testCase: TestCase): TestCaseView {
     estimateMinutes: testCase.estimateMinutes,
     tags: testCase.tags,
     version: testCase.version,
+    reviewStatus: testCase.reviewStatus,
+    approvedVersion: testCase.approvedVersion,
     customFields: storedValues(testCase.customFields),
     archivedAt: testCase.archivedAt?.toISOString() ?? null,
     createdById: testCase.createdById,

@@ -117,6 +117,28 @@ enum TestCaseStatus {
   deprecated
 }
 
+/// S7-F10. Review state of a case, separate from `status`.
+enum TestCaseReviewStatus {
+  draft
+  in_review
+  approved
+  changes_requested
+}
+
+enum TestCaseReviewRoundStatus {
+  open
+  approved
+  changes_requested
+  withdrawn
+  superseded
+}
+
+enum TestCaseReviewDecision {
+  pending
+  approved
+  changes_requested
+}
+
 enum AutomationStatus {
   manual
   candidate
@@ -344,11 +366,14 @@ model User {
 
   ownedTestCycles TestCycle[] @relation("TestCycleOwner")
 
-  ownedExploratorySessions ExploratorySession[] @relation("ExploratorySessionOwner")
-  flakyMarks               TestCaseFlakyMark[]  @relation("TestCaseFlakyMarkAuthor")
-  riskAssessments          RiskAssessment[]     @relation("RiskAssessmentAuthor")
-  riskSettings             RiskSetting[]        @relation("RiskSettingAuthor")
-  workItemTestCases        WorkItemTestCase[]   @relation("WorkItemTestCaseAuthor")
+  ownedExploratorySessions ExploratorySession[]     @relation("ExploratorySessionOwner")
+  flakyMarks               TestCaseFlakyMark[]      @relation("TestCaseFlakyMarkAuthor")
+  riskAssessments          RiskAssessment[]         @relation("RiskAssessmentAuthor")
+  riskSettings             RiskSetting[]            @relation("RiskSettingAuthor")
+  workItemTestCases        WorkItemTestCase[]       @relation("WorkItemTestCaseAuthor")
+  testCaseReviewsSubmitted TestCaseReview[]         @relation("TestCaseReviewSubmitter")
+  testCaseReviewSeats      TestCaseReviewReviewer[] @relation("TestCaseReviewReviewer")
+  testCaseReviewComments   TestCaseReviewComment[]  @relation("TestCaseReviewCommentAuthor")
 
   @@index([deletedAt])
   @@map("users")
@@ -521,6 +546,9 @@ model Organization {
   riskSettings        RiskSetting[]
   riskSnapshots       RiskSnapshot[]
   workItemTestCases   WorkItemTestCase[]
+  testCaseReviews     TestCaseReview[]
+  testCaseReviewers   TestCaseReviewReviewer[]
+  testCaseReviewNotes TestCaseReviewComment[]
 
   @@index([deletedAt])
   @@map("organizations")
@@ -648,6 +676,7 @@ model Project {
   riskAssessments     RiskAssessment[]
   riskSettings        RiskSetting?
   riskSnapshots       RiskSnapshot[]
+  testCaseReviews     TestCaseReview[]
 
   @@unique([organizationId, key])
   @@index([organizationId, status])
@@ -835,21 +864,26 @@ model TestCase {
   description      String?
   preconditions    String?
   expectedResult   String?
-  type             TestCaseType     @default(functional)
-  priority         Priority         @default(medium)
-  status           TestCaseStatus   @default(draft)
-  automationStatus AutomationStatus @default(manual)
+  type             TestCaseType         @default(functional)
+  priority         Priority             @default(medium)
+  status           TestCaseStatus       @default(draft)
+  automationStatus AutomationStatus     @default(manual)
   estimateMinutes  Int?
-  tags             String[]         @default([])
+  tags             String[]             @default([])
   /// Incremented on every edit. Copied into the run snapshot so a report can
   /// state which version of the case was executed.
-  version          Int              @default(1)
+  version          Int                  @default(1)
   /// Custom field values keyed by definition id (S3-F7).
-  customFields     Json             @default("{}")
+  customFields     Json                 @default("{}")
   /// Parameter definitions (S7-F3), versioned with the case.
-  parameters       Json             @default("[]")
+  parameters       Json                 @default("[]")
   /// Dataset rows `{ id, label, values }`; one execution per row in a run.
-  dataset          Json             @default("[]")
+  dataset          Json                 @default("[]")
+  /// S7-F10. `approvedVersion` keeps the last approved version even after a
+  /// newer version invalidated it.
+  reviewStatus     TestCaseReviewStatus @default(draft)
+  approvedVersion  Int?
+  approvedAt       DateTime?
 
   createdById String?
   createdAt   DateTime  @default(now())
@@ -872,11 +906,14 @@ model TestCase {
 
   workItemLinks WorkItemTestCase[]
 
+  reviews TestCaseReview[]
+
   @@unique([id, projectId])
   @@unique([organizationId, projectId, key])
   @@index([organizationId, projectId, status])
   @@index([organizationId, suiteId, sectionId])
   @@index([organizationId, projectId, deletedAt])
+  @@index([projectId, reviewStatus])
   @@map("test_cases")
 }
 
@@ -2634,4 +2671,68 @@ model WorkItemTestCase {
   @@index([organizationId, projectId])
   @@index([testCaseId])
   @@map("work_item_test_cases")
+}
+
+/// S7-F10. One submission of a case version for review; never deleted.
+model TestCaseReview {
+  id             String                    @id @default(cuid())
+  organizationId String
+  projectId      String
+  testCaseId     String
+  version        Int
+  status         TestCaseReviewRoundStatus @default(open)
+  note           String?
+  submittedById  String?
+  submittedAt    DateTime                  @default(now())
+  closedAt       DateTime?
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  testCase     TestCase                 @relation(fields: [testCaseId, projectId], references: [id, projectId], onDelete: Cascade)
+  submittedBy  User?                    @relation("TestCaseReviewSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewers    TestCaseReviewReviewer[]
+  comments     TestCaseReviewComment[]
+
+  @@index([testCaseId, submittedAt])
+  @@index([organizationId, projectId])
+  @@map("test_case_reviews")
+}
+
+model TestCaseReviewReviewer {
+  id             String                 @id @default(cuid())
+  organizationId String
+  reviewId       String
+  userId         String
+  decision       TestCaseReviewDecision @default(pending)
+  comment        String?
+  decidedAt      DateTime?
+  /// Set when the submitter removes the reviewer; the row is kept.
+  removedAt      DateTime?
+  createdAt      DateTime               @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  review       TestCaseReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  user         User           @relation("TestCaseReviewReviewer", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, userId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("test_case_review_reviewers")
+}
+
+model TestCaseReviewComment {
+  id             String   @id @default(cuid())
+  organizationId String
+  reviewId       String
+  authorId       String?
+  body           String
+  createdAt      DateTime @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  review       TestCaseReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  author       User?          @relation("TestCaseReviewCommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([reviewId, createdAt])
+  @@index([organizationId])
+  @@map("test_case_review_comments")
 }

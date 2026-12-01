@@ -174,6 +174,9 @@ Rules that hold even for an owner:
 | `notifications.manage` |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
 | `analytics.read`       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
 | `risk.manage`          |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| `test_design.submit`   |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| `test_design.review`   |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   —    |
+| `test_design.approve`  |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
 | `test_design.import`   |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
 | `data.export`          |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
 | `api_keys.manage`      |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
@@ -377,3 +380,20 @@ the individual cases or results).
 
 Every route resolves the project from the entity, plan or cycle; another
 organization or a hidden project answers 404, a project-level revoke 403.
+
+## Test case review & approval (S7-F10)
+
+| Action                                                        | Permission            |
+| ------------------------------------------------------------- | --------------------- |
+| View the review state, rounds, decisions and comments         | `test_design.read`    |
+| List reviewer candidates                                      | `test_design.submit`  |
+| Submit, re-submit, withdraw a review; change its reviewers    | `test_design.submit`  |
+| Comment on the open review                                    | `test_design.review`  |
+| Be a reviewer; approve or request changes                     | `test_design.approve` |
+| Edit content (creates a version and invalidates the approval) | `test_design.write`   |
+
+Separation of duties is enforced by the API on top of the permissions: the
+submitter and the author of the submitted version can never be reviewers, and
+only an assigned, active reviewer may decide. A reviewer must hold
+`test_design.approve` in that project; a member of another project or tenant
+is rejected (400). A hidden or foreign case answers 404.

@@ -19,6 +19,10 @@ import type {
   RestoreVersionInput,
   TestCaseVersionSummaryView,
   TestCaseVersionView,
+  TestCaseReviewStateView,
+  ReviewUserRef,
+  SubmitTestCaseReviewInput,
+  DecideTestCaseReviewInput,
   VersionDiffView,
   ImportDatasetInput,
   ReplaceParametersInput,
@@ -467,6 +471,7 @@ export const testDesignApi = {
     projectId: string;
     suiteId?: string;
     search?: string;
+    reviewStatus?: string;
     includeArchived?: 'true' | 'false';
   }) => apiFetch<Paginated<TestCaseView>>(`/test-cases${query({ ...params, pageSize: 100 })}`),
   allCases: (params: { projectId: string }) =>
@@ -1149,4 +1154,31 @@ export const flakyApi = {
     apiFetch<FlakyTestDetailView>(`/flaky-tests/${testCaseId}${query(params)}`),
   mark: (testCaseId: string, body: MarkFlakyInput) =>
     apiFetch<FlakyTestDetailView>(`/flaky-tests/${testCaseId}/marks`, { method: 'POST', body }),
+};
+
+/** Review & approval of test cases (S7-F10). */
+export const testCaseReviewsApi = {
+  state: (id: string) => apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews`),
+  candidates: (id: string) => apiFetch<ReviewUserRef[]>(`/test-cases/${id}/reviewer-candidates`),
+  submit: (id: string, body: SubmitTestCaseReviewInput) =>
+    apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews`, { method: 'POST', body }),
+  setReviewers: (id: string, reviewerIds: string[]) =>
+    apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews/current/reviewers`, {
+      method: 'PUT',
+      body: { reviewerIds },
+    }),
+  withdraw: (id: string) =>
+    apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews/current/withdraw`, {
+      method: 'POST',
+    }),
+  decide: (id: string, body: DecideTestCaseReviewInput) =>
+    apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews/current/decision`, {
+      method: 'POST',
+      body,
+    }),
+  comment: (id: string, body: string) =>
+    apiFetch<TestCaseReviewStateView>(`/test-cases/${id}/reviews/current/comments`, {
+      method: 'POST',
+      body: { body },
+    }),
 };

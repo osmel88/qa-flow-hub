@@ -7,6 +7,7 @@ import { testCyclesApi, testRunsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize } from '../components/status';
+import { ReviewBadge } from '../components/TestCaseReview';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_CYCLE_TONE } from './TestCyclesSection';
 import { t } from '../i18n/i18n';
@@ -269,7 +270,14 @@ export function TestCycleDetailPage(): React.JSX.Element {
                     <tr key={entry.testCaseId} data-testid={`cycle-case-${entry.key}`}>
                       <td>
                         <Link to={`/test-cases/${entry.testCaseId}`}>{entry.key}</Link>{' '}
-                        {entry.title} <span className="muted">v{entry.caseVersion}</span>
+                        {entry.title} <span className="muted">v{entry.caseVersion}</span>{' '}
+                        {entry.review !== null && (
+                          <ReviewBadge
+                            status={entry.review.status}
+                            currentVersion={entry.review.currentVersion}
+                            approvedVersion={entry.review.approvedVersion}
+                          />
+                        )}
                       </td>
                       <td>{humanize(entry.status)}</td>
                       <td>

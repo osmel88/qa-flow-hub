@@ -13,6 +13,7 @@ import { TestCaseHistory } from './TestCaseHistory';
 import { TestCaseParameters } from './TestCaseParameters';
 import { t } from '../i18n/i18n';
 import { RiskPanel } from '../components/Risk';
+import { TestCaseReviewPanel } from '../components/TestCaseReview';
 
 interface DraftStep {
   action: string;
@@ -221,6 +222,8 @@ export function TestCaseEditorPage(): React.JSX.Element {
             canExport={can('data.export')}
           />
         )}
+
+        {detail.data !== undefined && <TestCaseReviewPanel detail={detail.data} can={can} />}
 
         {detail.data !== undefined && (
           <TestCaseHistory detail={detail.data} canWrite={can('test_design.write')} />

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TestCaseReviewStatus } from '@prisma/client';
 import { Paginated, PaginationQuery, buildPaginationMeta } from '@qa-flow-hub/shared';
 import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
@@ -315,6 +315,35 @@ export class TestPlansRepository extends TenantAwareRepository {
         executedAt: row.results[0]?.executedAt ?? null,
       })),
     };
+  }
+
+  /** Live review state of scoped cases (S7-F10); a deleted case has none. */
+  async reviewStates(
+    testCaseIds: readonly string[],
+    tx: PrismaTransaction,
+  ): Promise<
+    Map<
+      string,
+      { status: TestCaseReviewStatus; currentVersion: number; approvedVersion: number | null }
+    >
+  > {
+    if (testCaseIds.length === 0) {
+      return new Map();
+    }
+    const rows = await tx.testCase.findMany({
+      where: this.scope({ id: { in: [...testCaseIds] }, deletedAt: null }),
+      select: { id: true, reviewStatus: true, version: true, approvedVersion: true },
+    });
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          status: row.reviewStatus,
+          currentVersion: row.version,
+          approvedVersion: row.approvedVersion,
+        },
+      ]),
+    );
   }
 
   defects(

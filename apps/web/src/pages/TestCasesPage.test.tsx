@@ -30,6 +30,8 @@ const testCase = {
   title: 'Pay with a valid card',
   status: 'active',
   version: 1,
+  reviewStatus: 'draft',
+  approvedVersion: null,
   archivedAt: null as string | null,
 };
 

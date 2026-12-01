@@ -556,3 +556,87 @@ all with tenant RLS.
 - **EN/ES:** severities use `value.<severity>`; change sources have their
   own keys. Enums are unchanged.
 - Not included: bulk editing.
+
+## S7-F10 — Test Case Review & Approval
+
+**Goal:** a formal review and approval workflow for test cases, so a team can
+tell which cases are ready for controlled use. The approval belongs to one
+version of the case (S7-F4) and never carries over silently to a newer one.
+
+### Scope
+
+- A review state per case, separate from the existing `status`
+  (`draft | active | deprecated`, unchanged): `reviewStatus` is `draft`,
+  `in_review`, `approved` or `changes_requested`. Existing cases start as
+  `draft`; execution rules do not change (unapproved cases can still be
+  planned and run).
+- Review rounds (`test_case_reviews`): each submission records the case
+  version, the submitter, an optional note, one or more reviewers, their
+  decisions (`pending | approved | changes_requested`), comments, who decided
+  and when. Rounds, decisions and comments are never deleted.
+- Web: review section in Test Case Detail, review-state filter and badge in
+  Test Cases, review state of each case in Test Plan and Test Cycle progress,
+  EN/ES.
+
+### Lifecycle
+
+| From                         | Action                      | To                             |
+| ---------------------------- | --------------------------- | ------------------------------ |
+| `draft`, `changes_requested` | submit (with reviewers)     | `in_review`                    |
+| `in_review`                  | every reviewer approves     | `approved`                     |
+| `in_review`                  | a reviewer requests changes | `changes_requested`            |
+| `in_review`                  | submitter withdraws         | `draft`                        |
+| `in_review`                  | new content version         | `draft` (round superseded)     |
+| `approved`                   | new content version         | `draft` (approval invalidated) |
+
+A content version is any change S7-F4 versions: title, description,
+preconditions, expected result, type, priority, steps, parameters, dataset or
+a restore. `approvedVersion` keeps the last approved version, so the UI can
+say "version 5, last approved 3". `changes_requested` stays as is when the
+author edits (that is the rework). Archiving keeps the current rules; an
+archived case is read-only, so review actions answer 409 until it is
+restored.
+
+### Permissions and separation of duties
+
+| Action                                        | Permission            | Default roles |
+| --------------------------------------------- | --------------------- | ------------- |
+| Edit the case                                 | `test_design.write`   | QA lead+      |
+| Submit, re-submit, withdraw, change reviewers | `test_design.submit`  | QA lead+      |
+| Comment on a review                           | `test_design.review`  | Tester+       |
+| Be a reviewer; approve or request changes     | `test_design.approve` | QA lead+      |
+
+- Reviewers must have access to the project and hold `test_design.approve`
+  there; another project or tenant answers 400 (not an eligible reviewer).
+- **No self-approval:** the submitter and the author of the submitted version
+  cannot be reviewers, and the API rejects their decision. A project with a
+  single QA lead therefore needs a second approver.
+- **Unanimous:** the case is approved when every assigned reviewer approved.
+  Requesting changes needs a comment and closes the round at once.
+- Submit and decisions take the case `version` the user saw; a stale one
+  answers 409. The case row is locked while the round changes.
+
+### API
+
+- `GET /test-cases/:id/reviews` — rounds with reviewers, decisions, comments.
+- `GET /test-cases/:id/reviewer-candidates` — members who may review it.
+- `POST /test-cases/:id/reviews` `{ reviewerIds, note?, version }` — submit.
+- `PUT /test-cases/:id/reviews/current/reviewers` `{ reviewerIds }`.
+- `POST /test-cases/:id/reviews/current/withdraw`.
+- `POST /test-cases/:id/reviews/current/decision`
+  `{ decision, comment?, version }`.
+- `POST /test-cases/:id/reviews/current/comments` `{ body }`.
+- `GET /test-cases?reviewStatus=…` filter; case views add `reviewStatus` and
+  `approvedVersion`; plan/cycle progress rows add
+  `review: { status, currentVersion, approvedVersion }`.
+
+Audited: submit, approve, request changes, reviewer changes, withdraw and the
+invalidation of an approval by a new version.
+
+### Tests
+
+Integration: draft → in_review, approve, request changes, re-submit, new
+version invalidates the approval (edit, steps, parameters, dataset import,
+restore), administrative edits keep it, history kept, no permission, reviewer
+of another project/tenant, self-approval, stale version, filters, plan/cycle
+progress. Web unit EN/ES and a full E2E with an author and a QA lead.

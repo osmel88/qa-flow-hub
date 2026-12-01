@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationQuerySchema } from '../common/pagination.js';
 import type { TestResultStatus } from '../test-runs/test-run.contracts.js';
+import type { TestCaseReviewStatus } from '../test-design/test-case-review.contracts.js';
 
 /**
  * Test plans (S7-F1): the planning layer above suites and runs. A plan
@@ -160,6 +161,12 @@ export interface PlanCaseProgress {
   source: PlanCaseSource;
   /** The case version in the scope: frozen once the plan or cycle starts. */
   caseVersion: number;
+  /** S7-F10: the live case's review state, version and last approved version. */
+  review: {
+    status: TestCaseReviewStatus;
+    currentVersion: number;
+    approvedVersion: number | null;
+  } | null;
   status: TestResultStatus;
   /** The plan run of the latest result, or the run that holds the case. */
   run: { id: string; name: string } | null;

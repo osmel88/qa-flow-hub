@@ -7,6 +7,7 @@ import { testDesignApi, testPlansApi, testRunsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize } from '../components/status';
+import { ReviewBadge } from '../components/TestCaseReview';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { TEST_PLAN_TONE } from './TestPlansPage';
 import { TestCyclesSection } from './TestCyclesSection';
@@ -329,7 +330,14 @@ export function TestPlanDetailPage(): React.JSX.Element {
                     <tr key={entry.testCaseId} data-testid={`plan-case-${entry.key}`}>
                       <td>
                         <Link to={`/test-cases/${entry.testCaseId}`}>{entry.key}</Link>{' '}
-                        {entry.title} <span className="muted">v{entry.caseVersion}</span>
+                        {entry.title} <span className="muted">v{entry.caseVersion}</span>{' '}
+                        {entry.review !== null && (
+                          <ReviewBadge
+                            status={entry.review.status}
+                            currentVersion={entry.review.currentVersion}
+                            approvedVersion={entry.review.approvedVersion}
+                          />
+                        )}
                         {entry.source === 'direct' && ' (direct)'}
                       </td>
                       <td>{entry.suite ?? t('testPlanDetail.none')}</td>

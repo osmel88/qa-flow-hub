@@ -69,6 +69,7 @@ import { sprintDetail } from './sprintDetail';
 import { sprints } from './sprints';
 import { testCaseEditor } from './testCaseEditor';
 import { testCaseHistory } from './testCaseHistory';
+import { testCaseReview } from './testCaseReview';
 import { testCaseParameters } from './testCaseParameters';
 import { testCases } from './testCases';
 import { testCycleDetail } from './testCycleDetail';
@@ -151,6 +152,7 @@ export const screens: Record<string, string | undefined> = {
   ...sprints,
   ...testCaseEditor,
   ...testCaseHistory,
+  ...testCaseReview,
   ...testCaseParameters,
   ...testCases,
   ...testCycleDetail,

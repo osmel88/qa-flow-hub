@@ -50,6 +50,9 @@ export const PERMISSIONS = [
   'test_design.write',
   'test_design.manage',
   'test_design.import',
+  'test_design.submit',
+  'test_design.review',
+  'test_design.approve',
   'testruns.read',
   'testruns.create',
   'testruns.execute',
@@ -136,6 +139,24 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
     module: 'test_design',
     label: 'Import',
     description: 'Import cases, suites and sections from CSV files',
+  },
+  {
+    permission: 'test_design.submit',
+    module: 'test_design',
+    label: 'Submit for review',
+    description: 'Send cases for review, choose reviewers and withdraw reviews',
+  },
+  {
+    permission: 'test_design.review',
+    module: 'test_design',
+    label: 'Review',
+    description: 'Comment on test case reviews',
+  },
+  {
+    permission: 'test_design.approve',
+    module: 'test_design',
+    label: 'Approve',
+    description: 'Be a test case reviewer: approve or request changes',
   },
   {
     permission: 'testruns.read',
@@ -373,6 +394,7 @@ const TESTER: readonly Permission[] = [
   'work_items.write',
   'code_reviews.review',
   'releases.approve',
+  'test_design.review',
 ];
 
 const QA_LEAD: readonly Permission[] = [
@@ -380,6 +402,8 @@ const QA_LEAD: readonly Permission[] = [
   'requirements.write',
   'test_design.write',
   'test_design.import',
+  'test_design.submit',
+  'test_design.approve',
   'testruns.create',
   'risk.manage',
 ];

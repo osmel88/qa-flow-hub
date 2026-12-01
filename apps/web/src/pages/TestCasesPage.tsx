@@ -1,12 +1,14 @@
 import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { TEST_CASE_REVIEW_STATUSES } from '@qa-flow-hub/shared';
 import { Link } from 'react-router-dom';
 import { exportsApi, testDesignApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { ExportButton } from '../components/ExportButton';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
+import { ReviewBadge, reviewStatusLabel } from '../components/TestCaseReview';
 import { TestRailSyncCell, useTestRailReferences } from '../components/TestRailSyncCell';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { useProject } from '../project/project-context';
@@ -29,6 +31,7 @@ export function TestCasesPage(): React.JSX.Element {
   const [sectionId, setSectionId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [reviewStatus, setReviewStatus] = useState('');
 
   const suites = useQuery({
     queryKey: ['suites', activeProjectId],
@@ -53,12 +56,13 @@ export function TestCasesPage(): React.JSX.Element {
   });
 
   const cases = useQuery({
-    queryKey: ['cases', activeProjectId, selectedSuite, includeArchived],
+    queryKey: ['cases', activeProjectId, selectedSuite, includeArchived, reviewStatus],
     queryFn: () =>
       testDesignApi.cases({
         projectId: activeProjectId ?? '',
         ...(selectedSuite === null ? {} : { suiteId: selectedSuite }),
         ...(includeArchived ? { includeArchived: 'true' as const } : {}),
+        ...(reviewStatus === '' ? {} : { reviewStatus }),
       }),
     enabled: activeProjectId !== null,
   });
@@ -302,6 +306,20 @@ export function TestCasesPage(): React.JSX.Element {
               />
               {t('testCases.showArchivedCases')}
             </label>
+            <SelectField
+              label={t('testCaseReview.filter')}
+              value={reviewStatus}
+              options={[
+                { value: '', label: t('testCaseReview.filterAll') },
+                ...TEST_CASE_REVIEW_STATUSES.map((value) => ({
+                  value,
+                  label: reviewStatusLabel(value),
+                })),
+              ]}
+              onChange={(event) => {
+                setReviewStatus(event.target.value);
+              }}
+            />
           </section>
 
           <section className="card" aria-labelledby="new-case">
@@ -336,6 +354,7 @@ export function TestCasesPage(): React.JSX.Element {
                   <th scope="col">{t('testCases.key')}</th>
                   <th scope="col">{t('testCases.title')}</th>
                   <th scope="col">{t('testCases.status')}</th>
+                  <th scope="col">{t('testCaseReview.column')}</th>
                   <th scope="col">{t('testCases.version')}</th>
                   <th scope="col">{t('testCases.testrail')}</th>
                   <th scope="col">{t('testCases.actions')}</th>
@@ -352,6 +371,13 @@ export function TestCasesPage(): React.JSX.Element {
                     </td>
                     <td>
                       <Badge tone={toneFor(testCase.status)}>{humanize(testCase.status)}</Badge>
+                    </td>
+                    <td>
+                      <ReviewBadge
+                        status={testCase.reviewStatus}
+                        currentVersion={testCase.version}
+                        approvedVersion={testCase.approvedVersion}
+                      />
                     </td>
                     <td>v{testCase.version}</td>
                     <td>

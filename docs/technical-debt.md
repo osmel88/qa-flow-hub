@@ -1590,3 +1590,22 @@ Still open:
 - **Plans and cycles still have no direct requirement link;** their scope is
   derived from their cases and their release's work items.
 - **No bulk editing** of risk inputs; each item is assessed one by one.
+
+## 74. Test case review & approval: what the first version leaves
+
+- **Approval does not gate anything yet.** Plans, cycles and runs accept
+  unapproved cases; the review state is shown, not enforced. A per-project
+  "approved cases only" rule would need a documented migration path for the
+  existing `draft` cases.
+- **Unanimity is the only policy.** There is no "N of M approvals", no
+  required reviewer and no per-project configuration.
+- **Separation of duties is fixed:** submitter and version author can never
+  review. A one-lead project needs a second member with
+  `test_design.approve`; there is no admin bypass.
+- **Any content version invalidates the approval,** including a trivial
+  wording fix or a priority change; versions are not diffed for relevance.
+- **Comments are flat and append-only:** no threads, no editing, no
+  mentions or notifications to reviewers.
+- **Existing cases start as `draft`;** there is no bulk submit or bulk
+  approve for a legacy suite.
+- **Review state is not part of exports, imports or the risk score.**

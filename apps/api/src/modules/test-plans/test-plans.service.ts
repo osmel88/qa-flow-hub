@@ -283,10 +283,15 @@ export class TestPlansService {
             ? await this.plans.liveScope(id, visible.projectId, tx)
             : await this.plans.frozenScope(id, plan.scopeVersion, tx);
         const { runIds, rows } = await this.plans.runCases(id, tx);
+        const reviews = await this.plans.reviewStates(
+          scope.map((entry) => entry.testCaseId),
+          tx,
+        );
         const cases: Array<PlanCaseProgress & { inRun: boolean }> = scope.map((entry) =>
           caseProgress(
             entry,
             rows.filter((row) => row.testCaseId === entry.testCaseId),
+            reviews.get(entry.testCaseId) ?? null,
           ),
         );
         const defects = await this.plans.defects(
@@ -467,6 +472,7 @@ export function caseProgress(
     run: { id: string; name: string };
     executedAt: Date | null;
   }>,
+  review: PlanCaseProgress['review'] = null,
 ): PlanCaseProgress & { inRun: boolean } {
   const executed = rows
     .filter((row) => row.executedAt !== null && row.status !== 'untested')
@@ -485,6 +491,7 @@ export function caseProgress(
     suite: entry.suiteName,
     source: entry.source,
     caseVersion: entry.caseVersion,
+    review,
     status,
     run: shown?.run ?? null,
     executedAt: executed?.executedAt?.toISOString() ?? null,

@@ -367,6 +367,9 @@ export function TestPlanDetailPage(): React.JSX.Element {
             </section>
           )}
           {projectId !== null && <ScopeRiskSection kind="plan" id={planId} projectId={projectId} />}
+          <p>
+            <Link to={`/coverage-gaps?testPlanId=${planId}`}>{t('coverageGaps.link')}</Link>
+          </p>
         </>
       )}
     </DataState>

@@ -17,6 +17,7 @@ export * from './exploratory/exploratory.contracts.js';
 export * from './flaky/flaky.contracts.js';
 export * from './qa-metrics/qa-metrics.contracts.js';
 export * from './risk/risk.contracts.js';
+export * from './coverage-gaps/coverage-gap.contracts.js';
 export * from './defects/defect.contracts.js';
 export * from './traceability/traceability.contracts.js';
 export * from './dashboard/dashboard.contracts.js';

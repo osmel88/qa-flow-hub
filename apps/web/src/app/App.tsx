@@ -61,6 +61,7 @@ import { ExploratorySessionsPage } from '../pages/ExploratorySessionsPage';
 import { ExploratorySessionDetailPage } from '../pages/ExploratorySessionDetailPage';
 import { FlakyTestsPage } from '../pages/FlakyTestsPage';
 import { RiskPage } from '../pages/RiskPage';
+import { CoverageGapsPage } from '../pages/CoverageGapsPage';
 import { FlakyTestDetailPage } from '../pages/FlakyTestDetailPage';
 import { QaMetricsPage } from '../pages/QaMetricsPage';
 import { ExternalTraceabilityPage } from '../pages/ExternalTraceabilityPage';
@@ -122,6 +123,7 @@ const router = createBrowserRouter([
           { path: '/flaky-tests', element: <FlakyTestsPage /> },
           { path: '/flaky-tests/:testCaseId', element: <FlakyTestDetailPage /> },
           { path: '/risk', element: <RiskPage /> },
+          { path: '/coverage-gaps', element: <CoverageGapsPage /> },
           { path: '/qa-metrics', element: <QaMetricsPage /> },
           {
             path: '/exploratory-sessions/:sessionId',

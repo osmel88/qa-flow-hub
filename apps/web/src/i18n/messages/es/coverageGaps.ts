@@ -1,0 +1,63 @@
+export const coverageGaps = {
+  'coverageGaps.pageTitle': 'Huecos de cobertura',
+  'coverageGaps.pageDescription':
+    'Requisitos, work items y casos de prueba de riesgo sin pruebas suficientes, sin ejecución válida reciente o con evidencia fallida.',
+  'coverageGaps.title': 'Huecos',
+  'coverageGaps.scoped': 'Huecos de la release, el plan, el ciclo o el elemento seleccionado.',
+  'coverageGaps.clearScope': 'Todo el proyecto',
+  'coverageGaps.type': 'Hueco',
+  'coverageGaps.anyType': 'Todos los huecos',
+  'coverageGaps.type.requirement_uncovered': 'Requisito sin cobertura',
+  'coverageGaps.type.work_item_uncovered': 'Work item sin cobertura',
+  'coverageGaps.type.covered_not_executed': 'Cobertura no ejecutada',
+  'coverageGaps.type.coverage_failing': 'Cobertura fallida',
+  'coverageGaps.type.high_risk_uncovered': 'Riesgo alto sin cobertura',
+  'coverageGaps.type.critical_risk_uncovered': 'Riesgo crítico sin cobertura',
+  'coverageGaps.type.high_risk_not_executed': 'Riesgo alto sin ejecutar',
+  'coverageGaps.type.critical_risk_not_executed': 'Riesgo crítico sin ejecutar',
+  'coverageGaps.severity': 'Severidad',
+  'coverageGaps.anySeverity': 'Cualquier severidad',
+  'coverageGaps.severity.low': 'Baja',
+  'coverageGaps.severity.medium': 'Media',
+  'coverageGaps.severity.high': 'Alta',
+  'coverageGaps.severity.critical': 'Crítica',
+  'coverageGaps.entity': 'Tipo',
+  'coverageGaps.anyEntity': 'Todos los tipos',
+  'coverageGaps.minRisk': 'Riesgo mínimo',
+  'coverageGaps.environment': 'Entorno',
+  'coverageGaps.anyEnvironment': 'Todos los entornos',
+  'coverageGaps.summary': '{total} huecos.',
+  'coverageGaps.empty':
+    'No hay huecos de cobertura. Todos los elementos tienen evidencia efectiva, reciente y en verde.',
+  'coverageGaps.item': 'Elemento',
+  'coverageGaps.reason': 'Motivo',
+  'coverageGaps.evidence': 'Evidencia',
+  'coverageGaps.evidenceLine':
+    '{effective}/{linked} casos efectivos · {executed} ejecutados recientemente',
+  'coverageGaps.reason.no_cases': 'No tiene ningún caso de prueba vinculado.',
+  'coverageGaps.reason.only_archived': 'Solo tiene casos de prueba archivados ({linked}).',
+  'coverageGaps.reason.only_unapproved':
+    'La revisión es obligatoria y ninguno de los {linked} casos vinculados está aprobado en su versión actual.',
+  'coverageGaps.reason.never_executed':
+    'Ninguno de los {effective} casos que lo cubren tiene una ejecución válida.',
+  'coverageGaps.reason.stale':
+    'Sin ejecución válida en los últimos {days} días (la última, el {last}).',
+  'coverageGaps.reason.failed': '{cases} caso(s) que lo cubren fallaron en la última ejecución.',
+  'coverageGaps.reason.blocked':
+    '{cases} caso(s) que lo cubren están bloqueados; bloqueado no cuenta como evidencia.',
+  'coverageGaps.link': 'Huecos de cobertura',
+  'coverageGaps.settings.heading': 'Configuración de huecos de cobertura',
+  'coverageGaps.settings.defaults': 'Se usa la configuración por defecto.',
+  'coverageGaps.settings.custom': 'Personalizada para este proyecto.',
+  'coverageGaps.settings.recentExecutionDays': 'Ventana de ejecución reciente (días)',
+  'coverageGaps.settings.windowRange': 'Introduce un número entero de días entre 1 y 365.',
+  'coverageGaps.settings.blockedCountsAsEvidence': 'Bloqueado cuenta como evidencia válida',
+  'coverageGaps.settings.unapprovedCountsAsCoverage':
+    'Los casos no aprobados cuentan como cobertura cuando la revisión es obligatoria',
+  'coverageGaps.settings.unapprovedHint':
+    'Solo se aplica cuando el proyecto exige revisión de casos de prueba.',
+  'coverageGaps.settings.save': 'Guardar configuración',
+  'coverageGaps.settings.saved': 'Configuración de huecos de cobertura guardada.',
+  'coverageGaps.settings.failed': 'No se pudo guardar la configuración.',
+  'coverageGaps.settings.readOnly': 'Necesitas el permiso de gestión de riesgo para cambiarla.',
+} as const;

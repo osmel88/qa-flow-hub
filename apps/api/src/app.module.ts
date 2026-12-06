@@ -35,6 +35,7 @@ import { TestPlansModule } from './modules/test-plans/test-plans.module';
 import { ExploratoryModule } from './modules/exploratory/exploratory.module';
 import { FlakyModule } from './modules/flaky/flaky.module';
 import { RiskModule } from './modules/risk/risk.module';
+import { CoverageGapsModule } from './modules/coverage-gaps/coverage-gaps.module';
 import { TraceabilityModule } from './modules/traceability/traceability.module';
 
 /**
@@ -67,6 +68,7 @@ import { TraceabilityModule } from './modules/traceability/traceability.module';
     ExploratoryModule,
     FlakyModule,
     RiskModule,
+    CoverageGapsModule,
     DefectsModule,
     TraceabilityModule,
     DashboardModule,

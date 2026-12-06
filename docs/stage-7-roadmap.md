@@ -699,3 +699,82 @@ approved). It adds **0 points**: the score and level do not change. With
 `cases_not_approved` (release cases not approved at their current version)
 and `high_risk_not_approved` (those among them with high/critical effective
 risk); `metrics.review` is `null` when review is optional.
+
+## S7-F11 — Coverage Gap Detection
+
+**Goal:** one project-level list of QA coverage gaps — requirements, work
+items and risky cases without enough tests, without recent valid evidence, or
+with failing evidence. It is computed on read from data other phases already
+own, and never stored as a second source of truth.
+
+### What it reuses (no duplication)
+
+| Source                          | Used for                                            |
+| ------------------------------- | --------------------------------------------------- |
+| Traceability (requirement→case) | requirement coverage                                |
+| Work item links (S7-F9 debt)    | direct cases plus cases inherited from requirements |
+| Risk (S7-F9, `evaluate()`)      | effective risk level and score of each item         |
+| Review policy (S7-F10)          | whether an unapproved case counts as coverage       |
+| Results of runs                 | latest valid execution of each case                 |
+| Plans, cycles, releases         | scope filters (cases in scope, runs that count)     |
+
+### Settings (`coverage_gap_settings`, one row per project; no row = defaults)
+
+| Field                        | Default | Meaning                                                          |
+| ---------------------------- | ------- | ---------------------------------------------------------------- |
+| `recentExecutionDays`        | 30      | 1–365; an execution older than this is stale                     |
+| `blockedCountsAsEvidence`    | false   | `blocked` is never a pass; when false it is a failing signal     |
+| `unapprovedCountsAsCoverage` | false   | only read when review is required: unapproved cases do not count |
+
+`GET/PUT /projects/:projectId/coverage-gaps/settings`: read `analytics.read`,
+write `risk.manage`, audited with before/after.
+
+### Rules (per requirement and work item; risky test cases too)
+
+- **Linked cases:** requirement → its traced cases; work item → its direct
+  cases plus those of the requirements it implements (deduplicated).
+- **Effective cases:** linked, not archived, and — when the project requires
+  review and `unapprovedCountsAsCoverage` is false — approved at their
+  current version.
+- **Valid execution:** latest result of a case with status `passed` or
+  `failed` (and `blocked` when `blockedCountsAsEvidence`), inside the scope's
+  runs; recent when `executedAt` is within `recentExecutionDays`. `skipped`
+  and `untested` are never evidence.
+
+| Type                                                    | When                                                                                                      | Severity        |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------- |
+| `requirement_uncovered`                                 | no effective case (reason `no_cases`, `only_archived`, `only_unapproved`)                                 | medium          |
+| `work_item_uncovered`                                   | same, for a work item (direct or inherited)                                                               | medium          |
+| `covered_not_executed`                                  | effective cases, but none with a recent valid execution (`never_executed`, `stale`)                       | low             |
+| `coverage_failing`                                      | the latest recent result of an effective case is `failed`, or `blocked` when blocked is not evidence      | high            |
+| `high_risk_uncovered` / `critical_risk_uncovered`       | the uncovered gap of a high/critical item (replaces the base type)                                        | high / critical |
+| `high_risk_not_executed` / `critical_risk_not_executed` | the not-executed gap of a high/critical item, or a high/critical test case without recent valid execution | high / critical |
+
+One entity yields at most one gap per condition: the risk types replace the
+base type instead of repeating it. The id is `type:entityType:entityId`.
+
+### API
+
+`GET /projects/:projectId/coverage-gaps` (`analytics.read`), filters: `type`,
+`severity`, `entityType`, `requirementId`, `workItemId`, `riskLevel`
+(minimum), `releaseId`, `testPlanId`, `testCycleId`, `environmentId`,
+`status` (entity status), paginated. A release, plan or cycle limits both
+the entities (traced to the release, in the plan/cycle scope) and the runs
+whose results count; an environment limits the runs. Each gap returns its
+id, type, severity, entity (type, id, key, title, status), project, risk
+(level, score), reason (code, values, English message) and evidence (linked
+and effective cases, executed cases, last execution and status, case list),
+plus a summary by type and severity. Foreign or hidden projects answer 404;
+a revoked `analytics.read` answers 403.
+
+### Web
+
+Coverage gaps page (filters, summary, table, settings card), links from
+Test Plan, Test Cycle and Release detail with their filter, EN/ES.
+
+### Tests
+
+Shared rule tests; integration: each gap type and reason, risk escalation,
+review policy and `unapprovedCountsAsCoverage`, blocked setting, recent
+window, release/plan/cycle/environment filters, tenant/project isolation,
+permissions, settings validation and audit; Web unit EN/ES; E2E.

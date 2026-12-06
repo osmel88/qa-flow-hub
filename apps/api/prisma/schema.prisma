@@ -538,6 +538,7 @@ model Organization {
   codeReviews            CodeReview[]
   codeReviewSettings     CodeReviewSetting[]
   testCaseReviewSettings TestCaseReviewSetting[]
+  coverageGapSettings    CoverageGapSetting[]
   defectWorkflows        DefectWorkflow[]
 
   testPlans TestPlan[]
@@ -670,6 +671,7 @@ model Project {
   codeReviews            CodeReview[]
   codeReviewSetting      CodeReviewSetting?
   testCaseReviewSetting  TestCaseReviewSetting?
+  coverageGapSetting     CoverageGapSetting?
   defectWorkflow         DefectWorkflow?
 
   testPlans TestPlan[]
@@ -2763,4 +2765,21 @@ model TestCaseReviewSetting {
   updatedAt         DateTime     @updatedAt
 
   @@map("test_case_review_settings")
+}
+
+/// Coverage gap detection settings of a project (S7-F11). No row = defaults.
+model CoverageGapSetting {
+  id                         String       @id @default(cuid())
+  organizationId             String
+  organization               Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId                  String       @unique
+  project                    Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  recentExecutionDays        Int          @default(30)
+  blockedCountsAsEvidence    Boolean      @default(false)
+  unapprovedCountsAsCoverage Boolean      @default(false)
+  updatedById                String?
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
+
+  @@map("coverage_gap_settings")
 }

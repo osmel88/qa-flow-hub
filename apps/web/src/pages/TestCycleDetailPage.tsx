@@ -307,6 +307,9 @@ export function TestCycleDetailPage(): React.JSX.Element {
           {projectId !== null && (
             <ScopeRiskSection kind="cycle" id={cycleId} projectId={projectId} />
           )}
+          <p>
+            <Link to={`/coverage-gaps?testCycleId=${cycleId}`}>{t('coverageGaps.link')}</Link>
+          </p>
         </>
       )}
     </DataState>

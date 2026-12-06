@@ -232,6 +232,10 @@ import type {
   ImportLimitsView,
   MembershipView,
   ListRiskQuery,
+  CoverageGapListView,
+  CoverageGapSettingsInput,
+  CoverageGapSettingsView,
+  ListCoverageGapsQuery,
   RiskEntityType,
   RiskSummaryView,
   RiskView,
@@ -1189,4 +1193,18 @@ export const testCaseReviewsApi = {
     ),
   updateSettings: (body: TestCaseReviewSettingsInput) =>
     apiFetch<TestCaseReviewSettingsView>('/test-case-review-settings', { method: 'PUT', body }),
+};
+
+export const coverageGapsApi = {
+  list: (projectId: string, params: Partial<ListCoverageGapsQuery> = {}) =>
+    apiFetch<CoverageGapListView>(
+      `/projects/${projectId}/coverage-gaps${query({ pageSize: 100, ...params })}`,
+    ),
+  settings: (projectId: string) =>
+    apiFetch<CoverageGapSettingsView>(`/projects/${projectId}/coverage-gaps/settings`),
+  updateSettings: (projectId: string, body: CoverageGapSettingsInput) =>
+    apiFetch<CoverageGapSettingsView>(`/projects/${projectId}/coverage-gaps/settings`, {
+      method: 'PUT',
+      body,
+    }),
 };

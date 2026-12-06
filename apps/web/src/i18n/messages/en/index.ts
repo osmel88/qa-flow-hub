@@ -39,6 +39,7 @@ import { externalTraceability } from './externalTraceability';
 import { flakyTestDetail } from './flakyTestDetail';
 import { flakyTests } from './flakyTests';
 import { risk } from './risk';
+import { coverageGaps } from './coverageGaps';
 import { qaMetrics } from './qaMetrics';
 import { releaseReadiness } from './releaseReadiness';
 import { hierarchy } from './hierarchy';
@@ -122,6 +123,7 @@ export const screens = {
   ...flakyTestDetail,
   ...flakyTests,
   ...risk,
+  ...coverageGaps,
   ...qaMetrics,
   ...releaseReadiness,
   ...hierarchy,

@@ -89,6 +89,8 @@ export function ReleaseDetailPage(): React.JSX.Element {
             <Link to={`/releases/${release.id}/pipeline`}>
               {t('releaseDetail.releasePipeline')}
             </Link>
+            {' · '}
+            <Link to={`/coverage-gaps?releaseId=${release.id}`}>{t('coverageGaps.link')}</Link>
           </p>
           <p>
             <Badge tone={RELEASE_TONE[release.status]}>{humanize(release.status)}</Badge>{' '}

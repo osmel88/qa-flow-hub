@@ -1620,3 +1620,26 @@ Still open:
 - **Standalone runs are not controlled:** a run outside any plan can still
   execute unapproved cases even with `reviewRequired`.
 - **No required reviewers** and no reminder when a review stays open.
+
+## 75. Coverage gap detection: what the first version leaves
+
+S7-F11 (migration `20270606100000_coverage_gap_settings`) derives gaps on read
+from traceability, work item links, risk, review policy and run results.
+
+Still open:
+
+- **Computed on every read:** the endpoint loads the project's requirements,
+  work items, cases, links and results and evaluates risk; large projects
+  will need a cached or incremental projection.
+- **No gap history or trend:** gaps are not snapshotted, so there is no
+  "gaps over time" view and no notification when a new gap appears.
+- **No acknowledgement or waiver:** a known gap cannot be accepted with a
+  rationale; it stays listed until the data changes.
+- **Release Readiness does not read gaps:** readiness keeps its own
+  requirement coverage rules; unifying both is a later decision.
+- **Plans and cycles have no direct requirement link:** their scope reaches
+  requirements only through their cases.
+- **Environment filter matches runs by name** (and cycles by id): a run whose
+  free-text environment differs from the environment name is not counted.
+- **Messages are English in the API;** the Web localizes from the reason code
+  and values.

@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import {
+  AcceptCoverageGapInput,
+  COVERAGE_GAP_ACCEPTANCE_MAX_DAYS,
   COVERAGE_GAP_SEVERITIES,
   COVERAGE_GAP_TYPES,
   CoverageCaseFact,
+  CoverageGapAcceptanceView,
   CoverageGapEntityType,
   CoverageGapListView,
   CoverageGapSettings,
@@ -16,9 +19,11 @@ import {
   RISK_LEVELS,
   evaluateCoverage as evaluateCoverageShared,
   isApprovedVersion,
+  listCoverageGapsQuerySchema,
+  parseGapId,
 } from '@qa-flow-hub/shared';
 import { PrismaService } from '../../database/prisma.service';
-import { NotFoundError } from '../../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { RiskService } from '../risk/risk.service';
@@ -26,6 +31,8 @@ import { TestCaseReviewPolicyService } from '../test-design/test-case-review-pol
 import { CoverageGapsRepository } from './coverage-gaps.repository';
 
 type Latest = CoverageCaseFact['latest'];
+type AcceptanceRow = Awaited<ReturnType<CoverageGapsRepository['acceptances']>>[number];
+const DAY_MS = 86_400_000;
 
 /** One requirement, work item or case and the facts its gaps are derived from. */
 interface Subject {
@@ -69,6 +76,53 @@ export class CoverageGapsService {
     now = new Date(),
   ): Promise<CoverageGapListView> {
     const projectId = await this.requireProject(projectIdInput);
+    const { gaps: filtered, settings, reviewRequired } = await this.compute(projectId, query, now);
+    const byType = Object.fromEntries(
+      COVERAGE_GAP_TYPES.map((type) => [type, 0]),
+    ) as CoverageGapListView['summary']['byType'];
+    const bySeverity = Object.fromEntries(
+      COVERAGE_GAP_SEVERITIES.map((s) => [s, 0]),
+    ) as CoverageGapListView['summary']['bySeverity'];
+    let accepted = 0;
+    for (const gap of filtered) {
+      byType[gap.type] += 1;
+      bySeverity[gap.severity] += 1;
+      if (gap.acceptance?.status === 'active') accepted += 1;
+    }
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      data: filtered.slice(start, start + query.pageSize),
+      meta: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total: filtered.length,
+        totalPages: Math.max(1, Math.ceil(filtered.length / query.pageSize)),
+      },
+      summary: { total: filtered.length, byType, bySeverity, accepted },
+      settings: { ...settings, reviewRequired },
+      computedAt: now.toISOString(),
+    };
+  }
+
+  /**
+   * Every gap of a release scope, for Release Readiness: the same rules,
+   * settings and acceptances as the list, so both can never diverge.
+   */
+  async forRelease(projectIdInput: string, releaseId: string, now = new Date()) {
+    const projectId = await this.requireProject(projectIdInput);
+    const query = listCoverageGapsQuerySchema.parse({ releaseId });
+    return (await this.compute(projectId, query, now)).gaps;
+  }
+
+  private async compute(
+    projectId: string,
+    query: ListCoverageGapsQuery,
+    now: Date,
+  ): Promise<{
+    gaps: CoverageGapView[];
+    settings: CoverageGapSettings;
+    reviewRequired: boolean;
+  }> {
     const project = await this.gaps.project(projectId);
     if (project === null) throw new NotFoundError('Project');
     const settings = await this.settingsOf(projectId);
@@ -86,6 +140,7 @@ export class CoverageGapsService {
         this.gaps.results(projectId, scope.runIds),
         this.risk.evaluate(projectId, now),
       ]);
+    const acceptances = await this.acceptanceViews(projectId, now);
 
     const caseById = new Map(cases.map((row) => [row.id, row]));
     const latest = new Map<string, Latest>();
@@ -143,6 +198,7 @@ export class CoverageGapsService {
 
     const inScope = (subject: Subject): boolean => {
       if (scope.caseIds === null && scope.workItemIds === null) return true;
+      if (subject.entityType === 'requirement' && scope.allRequirements) return true;
       if (subject.entityType === 'work_item' && scope.workItemIds?.has(subject.id)) return true;
       if (subject.entityType === 'test_case') return scope.caseIds?.has(subject.id) ?? false;
       return (
@@ -184,14 +240,19 @@ export class CoverageGapsService {
         ];
       });
       for (const gap of evaluateFor(subject, level, facts, reviewRequired, settings, now)) {
-        all.push(this.toView(gap, subject, project, view, caseById, settings, now));
+        const id = `${gap.type}:${subject.entityType}:${subject.id}`;
+        all.push(
+          this.toView(gap, subject, project, view, caseById, settings, acceptances.get(id), now),
+        );
       }
     }
 
     const filtered = all.filter(
       (gap) =>
         (query.type === undefined || gap.type === query.type) &&
-        (query.severity === undefined || gap.severity === query.severity),
+        (query.severity === undefined || gap.severity === query.severity) &&
+        (query.acceptance === undefined ||
+          (gap.acceptance?.status === 'active') === (query.acceptance === 'accepted')),
     );
     const order = (gap: CoverageGapView) => COVERAGE_GAP_SEVERITIES.indexOf(gap.severity);
     filtered.sort(
@@ -200,29 +261,155 @@ export class CoverageGapsService {
         a.entity.key.localeCompare(b.entity.key) ||
         a.type.localeCompare(b.type),
     );
-    const byType = Object.fromEntries(
-      COVERAGE_GAP_TYPES.map((type) => [type, 0]),
-    ) as CoverageGapListView['summary']['byType'];
-    const bySeverity = Object.fromEntries(
-      COVERAGE_GAP_SEVERITIES.map((s) => [s, 0]),
-    ) as CoverageGapListView['summary']['bySeverity'];
-    for (const gap of filtered) {
-      byType[gap.type] += 1;
-      bySeverity[gap.severity] += 1;
+    return { gaps: filtered, settings, reviewRequired };
+  }
+
+  /**
+   * Accepts a gap that exists now. The gap stays in every list; only
+   * {@link acceptanceDegrades} gaps leave their readiness blocker/warning.
+   */
+  async accept(
+    projectIdInput: string,
+    input: AcceptCoverageGapInput,
+    userId: string,
+    now = new Date(),
+  ): Promise<CoverageGapAcceptanceView> {
+    const projectId = await this.requireProject(projectIdInput);
+    const parsed = parseGapId(input.gapId);
+    if (parsed === null) throw new ValidationError('Unknown coverage gap id');
+    const expiresAt = input.expiresAt == null ? null : new Date(input.expiresAt);
+    if (expiresAt !== null) {
+      if (expiresAt.getTime() <= now.getTime())
+        throw new ValidationError('expiresAt must be in the future');
+      if (expiresAt.getTime() > now.getTime() + COVERAGE_GAP_ACCEPTANCE_MAX_DAYS * DAY_MS)
+        throw new ValidationError(
+          `expiresAt must be at most ${COVERAGE_GAP_ACCEPTANCE_MAX_DAYS} days away`,
+        );
     }
-    const start = (query.page - 1) * query.pageSize;
-    return {
-      data: filtered.slice(start, start + query.pageSize),
-      meta: {
-        page: query.page,
-        pageSize: query.pageSize,
-        total: filtered.length,
-        totalPages: Math.max(1, Math.ceil(filtered.length / query.pageSize)),
-      },
-      summary: { total: filtered.length, byType, bySeverity },
-      settings: { ...settings, reviewRequired },
-      computedAt: now.toISOString(),
-    };
+    const query = listCoverageGapsQuerySchema.parse({ entityType: parsed.entityType });
+    const { gaps } = await this.compute(projectId, query, now);
+    const gap = gaps.find((row) => row.id === input.gapId);
+    if (gap === undefined) throw new NotFoundError('Coverage gap');
+    if (gap.acceptance?.status === 'active') {
+      throw new ConflictError('Coverage gap is already accepted', {
+        acceptanceId: gap.acceptance.id,
+      });
+    }
+    const row = await this.prisma.runInTransaction(async (tx) => {
+      if (gap.acceptance !== null) {
+        await this.gaps.revokeAcceptance(gap.acceptance.id, userId, now, tx);
+      }
+      const created = await this.gaps.createAcceptance(
+        {
+          projectId,
+          gapId: gap.id,
+          gapType: gap.type,
+          entityType: gap.entityType,
+          entityId: gap.entity.id,
+          justification: input.justification,
+          acceptedById: userId,
+          expiresAt,
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: AuditAction.create,
+          entityType: 'CoverageGapAcceptance',
+          entityId: created.id,
+          summary: `Accepted coverage gap ${gap.type} on ${gap.entity.key}`,
+          changes: {
+            after: {
+              gapId: gap.id,
+              severity: gap.severity,
+              reason: gap.reason.code,
+              justification: input.justification,
+              expiresAt: expiresAt?.toISOString() ?? null,
+            },
+          },
+        },
+        tx,
+      );
+      return created;
+    });
+    return (await this.views([row], now))[0] as CoverageGapAcceptanceView;
+  }
+
+  async revoke(
+    projectIdInput: string,
+    acceptanceId: string,
+    userId: string,
+    now = new Date(),
+  ): Promise<CoverageGapAcceptanceView> {
+    const projectId = await this.requireProject(projectIdInput);
+    const current = await this.gaps.acceptance(projectId, acceptanceId);
+    if (current === null) throw new NotFoundError('Coverage gap acceptance');
+    if (current.revokedAt !== null) throw new ConflictError('Acceptance is already revoked');
+    await this.prisma.runInTransaction(async (tx) => {
+      await this.gaps.revokeAcceptance(current.id, userId, now, tx);
+      await this.audit.record(
+        {
+          action: AuditAction.revoke,
+          entityType: 'CoverageGapAcceptance',
+          entityId: current.id,
+          summary: `Revoked acceptance of coverage gap ${current.gapType}`,
+          changes: { before: { gapId: current.gapId, justification: current.justification } },
+        },
+        tx,
+      );
+    });
+    const row = await this.gaps.acceptance(projectId, acceptanceId);
+    return (await this.views(row === null ? [] : [row], now))[0] as CoverageGapAcceptanceView;
+  }
+
+  /** Every acceptance of the project (revoked and expired included), newest first. */
+  async acceptanceHistory(
+    projectIdInput: string,
+    gapId: string | undefined,
+    now = new Date(),
+  ): Promise<CoverageGapAcceptanceView[]> {
+    const projectId = await this.requireProject(projectIdInput);
+    return this.views(await this.gaps.acceptanceHistory(projectId, gapId), now);
+  }
+
+  private async acceptanceViews(
+    projectId: string,
+    now: Date,
+  ): Promise<Map<string, CoverageGapAcceptanceView>> {
+    const views = await this.views(await this.gaps.acceptances(projectId), now);
+    const map = new Map<string, CoverageGapAcceptanceView>();
+    for (const view of views) if (!map.has(view.gapId)) map.set(view.gapId, view);
+    return map;
+  }
+
+  private async views(rows: AcceptanceRow[], now: Date): Promise<CoverageGapAcceptanceView[]> {
+    const ids = [...new Set(rows.flatMap((row) => [row.acceptedById, row.revokedById]))].filter(
+      (id): id is string => id !== null,
+    );
+    const users = new Map(
+      (ids.length === 0 ? [] : await this.gaps.users(ids)).map((u) => [u.id, u.fullName]),
+    );
+    const user = (id: string | null) =>
+      id === null ? null : { id, name: users.get(id) ?? 'Unknown user' };
+    return rows.map((row) => ({
+      id: row.id,
+      gapId: row.gapId,
+      gapType: row.gapType as CoverageGapAcceptanceView['gapType'],
+      entityType: row.entityType as CoverageGapAcceptanceView['entityType'],
+      entityId: row.entityId,
+      justification: row.justification,
+      acceptedBy: user(row.acceptedById),
+      acceptedAt: row.acceptedAt.toISOString(),
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      revokedBy: user(row.revokedById),
+      status:
+        row.revokedAt !== null
+          ? 'revoked'
+          : row.expiresAt !== null && row.expiresAt.getTime() <= now.getTime()
+            ? 'expired'
+            : 'active',
+    }));
   }
 
   async settings(projectIdInput: string): Promise<CoverageGapSettingsView> {
@@ -282,8 +469,11 @@ export class CoverageGapsService {
     caseIds: Set<string> | null;
     workItemIds: Set<string> | null;
     requirementIds: Set<string> | null;
+    /** Release scope: every live requirement, as in the release traceability. */
+    allRequirements: boolean;
     runIds: string[] | null;
   }> {
+    let allRequirements = false;
     let caseIds: Set<string> | null = null;
     let workItemIds: Set<string> | null = null;
     let runIds: string[] | null = null;
@@ -300,6 +490,7 @@ export class CoverageGapsService {
       );
       workItemIds = new Set(items.map((row) => row.id));
       caseIds = new Set(await this.gaps.runCaseIds(releaseRuns));
+      allRequirements = true;
     }
     if (query.testPlanId !== undefined) {
       const plan = await this.gaps.plan(projectId, query.testPlanId);
@@ -308,6 +499,7 @@ export class CoverageGapsService {
       const ids = new Set(await this.gaps.planCaseIds(plan));
       caseIds = caseIds === null ? ids : new Set([...caseIds].filter((id) => ids.has(id)));
       workItemIds = null;
+      allRequirements = false;
     }
     if (query.testCycleId !== undefined) {
       const cycle = await this.gaps.cycle(projectId, query.testCycleId);
@@ -316,24 +508,28 @@ export class CoverageGapsService {
       const ids = new Set(await this.gaps.cycleCaseIds(cycle.id));
       caseIds = caseIds === null ? ids : new Set([...caseIds].filter((id) => ids.has(id)));
       workItemIds = null;
+      allRequirements = false;
     }
     if (query.environmentId !== undefined) {
       const environment = await this.gaps.environment(projectId, query.environmentId);
       if (environment === null) throw new NotFoundError('Environment');
-      const named = await this.gaps.runIds({ projectId, environment: environment.name });
+      // Stable ids only: the run's own environment or its cycle's. Legacy runs
+      // whose free text matched no single environment are not attributed.
+      const own = await this.gaps.runIds({ projectId, environmentId: environment.id });
       const cycleRuns = await this.gaps.cycleRunIds({ cycle: { environmentId: environment.id } });
-      intersect([...new Set([...named, ...cycleRuns])]);
+      intersect([...new Set([...own, ...cycleRuns])]);
     }
-    return { caseIds, workItemIds, requirementIds: null, runIds };
+    return { caseIds, workItemIds, requirementIds: null, allRequirements, runIds };
   }
 
   private toView(
     gap: CoverageEvaluation,
     subject: Subject,
     project: { id: string; key: string; name: string },
-    risk: { level: (typeof RISK_LEVELS)[number]; score: number } | undefined,
+    risk: { level: (typeof RISK_LEVELS)[number]; score: number; priority: string } | undefined,
     caseById: Map<string, { key: string; title: string }>,
     settings: CoverageGapSettings,
+    acceptance: CoverageGapAcceptanceView | undefined,
     now: Date,
   ): CoverageGapView {
     const values: Record<string, number | string> = {
@@ -350,7 +546,10 @@ export class CoverageGapsService {
       entityType: subject.entityType,
       entity: { id: subject.id, key: subject.key, title: subject.title, status: subject.status },
       project,
-      risk: risk === undefined ? null : { level: risk.level, score: risk.score },
+      risk:
+        risk === undefined
+          ? null
+          : { level: risk.level, score: risk.score, priority: risk.priority },
       reason: { code: gap.reason, values, message: MESSAGES[gap.reason]?.(values) ?? gap.reason },
       evidence: {
         linkedCases: gap.linkedCases,
@@ -363,6 +562,7 @@ export class CoverageGapsService {
           return row === undefined ? [] : [{ id, key: row.key, title: row.title }];
         }),
       },
+      acceptance: acceptance ?? null,
       detectedAt: now.toISOString(),
     };
   }

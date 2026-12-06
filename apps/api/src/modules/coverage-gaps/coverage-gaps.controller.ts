@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  AcceptCoverageGapInput,
   CoverageGapSettingsInput,
+  acceptCoverageGapSchema,
   ListCoverageGapsQuery,
   coverageGapSettingsSchema,
   listCoverageGapsQuerySchema,
@@ -47,5 +49,34 @@ export class CoverageGapsController {
     @CurrentUser() user: CurrentUserContext,
   ) {
     return this.gaps.updateSettings(projectId, body, user.userId);
+  }
+
+  @RequirePermission('analytics.read')
+  @Get('acceptances')
+  @ApiOperation({ summary: 'Acceptance history (active, expired and revoked)' })
+  acceptances(@Param('projectId') projectId: string, @Query('gapId') gapId?: string) {
+    return this.gaps.acceptanceHistory(projectId, gapId);
+  }
+
+  @RequirePermission('risk.manage')
+  @Post('acceptances')
+  @ApiOperation({ summary: 'Accept a known gap with a justification; the gap stays visible' })
+  accept(
+    @Param('projectId') projectId: string,
+    @Body(zodBody(acceptCoverageGapSchema)) body: AcceptCoverageGapInput,
+    @CurrentUser() user: CurrentUserContext,
+  ) {
+    return this.gaps.accept(projectId, body, user.userId);
+  }
+
+  @RequirePermission('risk.manage')
+  @Delete('acceptances/:acceptanceId')
+  @ApiOperation({ summary: 'Revoke an acceptance; the row is kept as history' })
+  revoke(
+    @Param('projectId') projectId: string,
+    @Param('acceptanceId') acceptanceId: string,
+    @CurrentUser() user: CurrentUserContext,
+  ) {
+    return this.gaps.revoke(projectId, acceptanceId, user.userId);
   }
 }

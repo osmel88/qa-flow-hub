@@ -45,6 +45,8 @@ export const createTestRunSchema = z.object({
   description: z.string().trim().max(20_000).nullish(),
   milestone: z.string().trim().max(120).nullish(),
   environment: z.string().trim().max(120).nullish(),
+  /** A live environment of the same project; its name fills `environment` when that is empty. */
+  environmentId: z.string().min(1).nullish(),
   /** An open release of the same project. */
   releaseId: z.string().min(1).nullish(),
   selection: runCaseSelectionSchema.optional(),
@@ -57,6 +59,8 @@ export const updateTestRunSchema = z
     description: z.string().trim().max(20_000).nullish(),
     milestone: z.string().trim().max(120).nullish(),
     environment: z.string().trim().max(120).nullish(),
+    /** `null` detaches the environment; the free-text label is kept. */
+    environmentId: z.string().min(1).nullish(),
     /** `null` detaches the run; only open runs and open releases. */
     releaseId: z.string().min(1).nullish(),
   })
@@ -124,6 +128,8 @@ export interface TestRunView {
   description: string | null;
   milestone: string | null;
   environment: string | null;
+  /** Stable environment (S7-F11 debt); null for legacy free-text-only runs. */
+  environmentId: string | null;
   releaseId: string | null;
   status: TestRunStatus;
   startedAt: string | null;

@@ -1,5 +1,10 @@
 import { DEFECT_SEVERITIES } from '@qa-flow-hub/shared';
-import type { ReadinessDecision, ReadinessReason, ReleaseReadinessView } from '@qa-flow-hub/shared';
+import type {
+  ReadinessDecision,
+  ReadinessLink,
+  ReadinessReason,
+  ReleaseReadinessView,
+} from '@qa-flow-hub/shared';
 import { Badge, DataState } from '@qa-flow-hub/ui';
 import type { BadgeTone } from '@qa-flow-hub/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -33,6 +38,44 @@ export function reasonText(reason: ReadinessReason, view: ReleaseReadinessView):
   });
 }
 
+/** A readiness item; coverage gaps also show code, reason, priority and acceptance. */
+function GapItem({
+  item,
+  blocking,
+}: {
+  item: ReadinessLink;
+  blocking: boolean;
+}): React.JSX.Element {
+  const { gap } = item;
+  if (gap === undefined) return <>{item.label}</>;
+  return (
+    <span data-testid={`readiness-gap-${gap.id}`}>
+      {item.label} <code>{gap.type}</code>{' '}
+      <span className="muted">
+        {t(`coverageGaps.reasonCode.${gap.reason}` as MessageKey)}
+        {gap.priority !== null &&
+          ` · ${t('releaseReadiness.gapPriority', { priority: gap.priority })}`}
+      </span>
+      {gap.acceptance !== null && (
+        <>
+          {' '}
+          <Badge tone={blocking ? 'danger' : 'info'}>
+            {blocking ? t('releaseReadiness.gapStillBlocks') : t('coverageGaps.acceptance.active')}
+          </Badge>{' '}
+          <small>
+            {t('releaseReadiness.gapAccepted', {
+              user: gap.acceptance.acceptedBy ?? '—',
+              justification: gap.acceptance.justification,
+            })}
+            {gap.acceptance.expiresAt !== null &&
+              ` ${t('releaseReadiness.gapExpires', { date: formatDateTime(gap.acceptance.expiresAt) })}`}
+          </small>
+        </>
+      )}
+    </span>
+  );
+}
+
 function ReasonList({
   id,
   title,
@@ -60,7 +103,9 @@ function ReasonList({
               {reason.items.length > 0 && (
                 <ul>
                   {reason.items.slice(0, MAX_ITEMS).map((item) => (
-                    <li key={item.id}>{item.label}</li>
+                    <li key={item.gap?.id ?? item.id}>
+                      <GapItem item={item} blocking={reason.severity === 'blocker'} />
+                    </li>
                   ))}
                   {reason.items.length > MAX_ITEMS && (
                     <li className="muted">

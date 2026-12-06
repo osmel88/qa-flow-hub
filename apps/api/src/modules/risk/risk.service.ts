@@ -241,58 +241,32 @@ export class RiskService {
   }
 
   /**
-   * Risk facts of a release for the readiness report: critical items are
-   * blockers and high items warnings (`decideReadiness()`).
+   * Risk levels and review signals of a release's items for readiness. Coverage
+   * (uncovered / not executed) is not derived here: readiness reads it from the
+   * coverage gaps (S7-F11 debt), the single source of truth.
    */
   async releaseFacts(
     projectId: string,
     releaseId: string,
-    requirements: Array<{ requirementId: string; cases: Array<{ status: string }> }>,
+    requirementIds: string[],
     cases: Array<{ testCaseId: string; status: string }>,
   ): Promise<{
-    facts: ReadinessFacts['risk'];
-    metrics: { high: number; critical: number; uncovered: number; notExecuted: number };
+    metrics: { high: number; critical: number };
     review: NonNullable<ReadinessFacts['review']> & { approved: number };
   }> {
     const { byKey } = await this.evaluate(projectId);
     const workItemIds = await this.risk.releaseWorkItemIds(projectId, releaseId);
-    const items: Array<{ view: RiskView; uncovered: boolean; notExecuted: boolean }> = [];
-    for (const row of requirements) {
-      const view = byKey.get(viewKey('requirement', row.requirementId));
-      if (view === undefined) continue;
-      items.push({
-        view,
-        uncovered: row.cases.length === 0,
-        notExecuted: row.cases.length > 0 && row.cases.every((c) => c.status === 'untested'),
-      });
-    }
-    for (const id of workItemIds) {
-      const view = byKey.get(viewKey('work_item', id));
-      if (view === undefined) continue;
-      items.push({ view, uncovered: view.linkedCases === 0, notExecuted: false });
-    }
-    for (const row of cases) {
-      const view = byKey.get(viewKey('test_case', row.testCaseId));
-      if (view === undefined) continue;
-      items.push({ view, uncovered: false, notExecuted: row.status === 'untested' });
-    }
-    const pick = (level: RiskLevel, flag: 'uncovered' | 'notExecuted') =>
-      items
-        .filter((item) => item.view.level === level && item[flag])
-        .map((i) => readinessLink(i.view));
-    const facts = {
-      criticalUncovered: pick('critical', 'uncovered'),
-      criticalNotExecuted: pick('critical', 'notExecuted'),
-      highUncovered: pick('high', 'uncovered'),
-      highNotExecuted: pick('high', 'notExecuted'),
-    };
+    const views = [
+      ...requirementIds.map((id) => byKey.get(viewKey('requirement', id))),
+      ...workItemIds.map((id) => byKey.get(viewKey('work_item', id))),
+      ...cases.map((row) => byKey.get(viewKey('test_case', row.testCaseId))),
+    ].filter((view): view is RiskView => view !== undefined);
     const caseViews = cases.flatMap((row) => {
       const view = byKey.get(viewKey('test_case', row.testCaseId));
       return view?.review === undefined ? [] : [view];
     });
     const notApproved = caseViews.filter((view) => view.review?.approved === false);
     return {
-      facts,
       review: {
         approved: caseViews.length - notApproved.length,
         notApproved: notApproved.map(readinessLink),
@@ -301,10 +275,8 @@ export class RiskService {
           .map(readinessLink),
       },
       metrics: {
-        high: items.filter((item) => item.view.level === 'high').length,
-        critical: items.filter((item) => item.view.level === 'critical').length,
-        uncovered: facts.criticalUncovered.length + facts.highUncovered.length,
-        notExecuted: facts.criticalNotExecuted.length + facts.highNotExecuted.length,
+        high: views.filter((view) => view.level === 'high').length,
+        critical: views.filter((view) => view.level === 'critical').length,
       },
     };
   }

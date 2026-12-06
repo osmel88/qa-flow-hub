@@ -34,7 +34,7 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
   'releaseReadiness.source.defects': 'defectos',
   'releaseReadiness.source.test_cycles': 'ciclos de prueba',
   'releaseReadiness.source.test_plans': 'planes de prueba',
-  'releaseReadiness.source.requirements': 'cobertura de requisitos',
+  'releaseReadiness.source.coverage': 'huecos de cobertura',
   'releaseReadiness.source.flaky': 'detección de inestables',
   'releaseReadiness.source.exploratory': 'pruebas exploratorias',
   'releaseReadiness.source.risk': 'pruebas basadas en riesgo',
@@ -53,12 +53,6 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
     '{count, plural, one {Se reabrió # defecto} other {Se reabrieron # defectos}}.',
   'releaseReadiness.reason.flaky_tests':
     '{count, plural, one {# caso de prueba es inestable, sospechoso o falla de forma repetida} other {# casos de prueba son inestables, sospechosos o fallan de forma repetida}}.',
-  'releaseReadiness.reason.requirements_uncovered':
-    '{count, plural, one {# requisito no tiene casos de prueba} other {# requisitos no tienen casos de prueba}}.',
-  'releaseReadiness.reason.requirements_not_executed':
-    '{count, plural, one {# requisito cubierto no se ejecutó en la release} other {# requisitos cubiertos no se ejecutaron en la release}}.',
-  'releaseReadiness.reason.requirements_failing':
-    '{count, plural, one {# requisito tiene una prueba fallida} other {# requisitos tienen pruebas fallidas}}.',
   'releaseReadiness.reason.executions_pending':
     '{count, plural, one {# caso de prueba aún no se ha ejecutado} other {# casos de prueba aún no se han ejecutado}}.',
   'releaseReadiness.reason.tests_failed':
@@ -75,6 +69,20 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
     '{count, plural, one {# sesión exploratoria no ha terminado} other {# sesiones exploratorias no han terminado}}.',
   'releaseReadiness.reason.findings_open':
     '{count, plural, one {# hallazgo exploratorio de tipo bug no tiene defecto} other {# hallazgos exploratorios de tipo bug no tienen defecto}}.',
+  'releaseReadiness.reason.requirement_uncovered':
+    '{count, plural, one {# requisito no tiene casos de prueba efectivos} other {# requisitos no tienen casos de prueba efectivos}}.',
+  'releaseReadiness.reason.work_item_uncovered':
+    '{count, plural, one {# work item no tiene casos de prueba efectivos} other {# work items no tienen casos de prueba efectivos}}.',
+  'releaseReadiness.reason.covered_not_executed':
+    '{count, plural, one {# elemento cubierto no tiene ejecución válida reciente} other {# elementos cubiertos no tienen ejecución válida reciente}}.',
+  'releaseReadiness.reason.coverage_failing':
+    '{count, plural, one {# elemento tiene cobertura fallida o bloqueada} other {# elementos tienen cobertura fallida o bloqueada}}.',
+  'releaseReadiness.reason.coverage_gaps_accepted':
+    '{count, plural, one {# hueco de cobertura está aceptado} other {# huecos de cobertura están aceptados}} con justificación.',
+  'releaseReadiness.gapAccepted': 'Aceptado por {user}: «{justification}»',
+  'releaseReadiness.gapExpires': 'hasta el {date}',
+  'releaseReadiness.gapStillBlocks': 'aceptado, sigue bloqueando',
+  'releaseReadiness.gapPriority': 'prioridad {priority}',
   'releaseReadiness.reason.critical_risk_uncovered':
     '{count, plural, one {# elemento de riesgo crítico no tiene} other {# elementos de riesgo crítico no tienen}} casos de prueba.',
   'releaseReadiness.reason.critical_risk_not_executed':

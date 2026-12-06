@@ -388,6 +388,9 @@ organization or a hidden project answers 404, a project-level revoke 403.
 | List the coverage gaps of a project (`GET /projects/:id/coverage-gaps`) | `analytics.read` |
 | View the coverage gap settings (`GET …/coverage-gaps/settings`)         | `analytics.read` |
 | Change the coverage gap settings (`PUT …/coverage-gaps/settings`)       | `risk.manage`    |
+| List acceptance history (`GET …/coverage-gaps/acceptances`)             | `analytics.read` |
+| Accept a known gap (`POST …/coverage-gaps/acceptances`)                 | `risk.manage`    |
+| Revoke an acceptance (`DELETE …/coverage-gaps/acceptances/:id`)         | `risk.manage`    |
 
 Another organization or a hidden project answers 404, a project-level revoke 403. A release, plan, cycle or environment filter of another project answers 404.
 

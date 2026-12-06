@@ -477,7 +477,7 @@ describe('Risk-based testing', () => {
     let view = await readiness(releaseId);
     expect(view.decision).toBe('go_with_risks');
     const highUncovered = view.warnings.find((r) => r.code === 'high_risk_uncovered');
-    expect(highUncovered).toMatchObject({ source: 'risk', severity: 'warning', count: 1 });
+    expect(highUncovered).toMatchObject({ source: 'coverage', severity: 'warning', count: 1 });
     expect(highUncovered?.items[0]).toMatchObject({ kind: 'requirement', id: gap.id });
     expect(codes(view.warnings)).toContain('high_risk_not_executed');
     expect((view.metrics as unknown as { risk: Record<string, number> }).risk).toMatchObject({

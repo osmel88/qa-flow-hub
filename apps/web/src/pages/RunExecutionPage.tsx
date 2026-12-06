@@ -9,7 +9,13 @@ import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { defectsApi, exportsApi, releasesApi, testRunsApi } from '../api/endpoints';
+import {
+  defectsApi,
+  environmentsApi,
+  exportsApi,
+  releasesApi,
+  testRunsApi,
+} from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { AttachmentsPanel } from '../components/AttachmentsPanel';
 import { ExportButton } from '../components/ExportButton';
@@ -443,6 +449,19 @@ export function EditRun({ run }: { run: TestRunView }): React.JSX.Element {
   const [environment, setEnvironment] = useState(run.environment ?? '');
   const [error, setError] = useState<string | null>(null);
   const [releaseId, setReleaseId] = useState(run.releaseId ?? '');
+  const [environmentId, setEnvironmentId] = useState(run.environmentId ?? '');
+  const environments = useQuery({
+    queryKey: ['environments', run.projectId],
+    queryFn: () => environmentsApi.list({ projectId: run.projectId }),
+    enabled: open,
+  });
+  // Coverage gaps filter runs by this stable id; archived ones stay listed only if current.
+  const environmentOptions = [
+    { value: '', label: t('runExecution.editNoEnvironment') },
+    ...(environments.data ?? [])
+      .filter((env) => env.status !== 'archived' || env.id === run.environmentId)
+      .map((env) => ({ value: env.id, label: env.name })),
+  ];
   const releases = useQuery({
     queryKey: ['releases', run.projectId],
     queryFn: () => releasesApi.list({ projectId: run.projectId }),
@@ -465,6 +484,9 @@ export function EditRun({ run }: { run: TestRunView }): React.JSX.Element {
         description: orNull(description),
         milestone: orNull(milestone),
         environment: orNull(environment),
+        ...(environmentId === (run.environmentId ?? '')
+          ? {}
+          : { environmentId: environmentId === '' ? null : environmentId }),
         ...(releaseId === (run.releaseId ?? '')
           ? {}
           : { releaseId: releaseId === '' ? null : releaseId }),
@@ -540,6 +562,15 @@ export function EditRun({ run }: { run: TestRunView }): React.JSX.Element {
           value={environment}
           onChange={(event) => {
             setEnvironment(event.target.value);
+          }}
+        />
+        <SelectField
+          label={t('runExecution.editEnvironmentRef')}
+          hint={t('runExecution.editEnvironmentRefHint')}
+          options={environmentOptions}
+          value={environmentId}
+          onChange={(event) => {
+            setEnvironmentId(event.target.value);
           }}
         />
         <SelectField

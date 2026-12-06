@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
+  COVERAGE_GAP_TYPES,
+  CoverageGapView,
   DEFECT_SEVERITIES,
   DefectSeverity,
   GATE_CRITICAL_SEVERITIES,
@@ -7,6 +9,7 @@ import {
   INCOMPLETE_SESSION_STATUSES,
   READINESS_MAX_FAILED_RATE,
   READINESS_MIN_VERDICTS,
+  ReadinessCoverageGap,
   ReadinessFacts,
   ReadinessLink,
   ReadinessProgressRow,
@@ -18,6 +21,7 @@ import {
 } from '@qa-flow-hub/shared';
 import { PrismaService } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
+import { CoverageGapsService } from '../coverage-gaps/coverage-gaps.service';
 import { FlakyService } from '../flaky/flaky.service';
 import { RiskService } from '../risk/risk.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
@@ -29,6 +33,39 @@ import { ReleasesRepository } from './releases.repository';
 import { ReleasesService } from './releases.service';
 
 const RISKY_FLAKY = ['flaky', 'suspect', 'failing'] as const;
+const RISK_UNCOVERED = new Set<string>(['high_risk_uncovered', 'critical_risk_uncovered']);
+const RISK_NOT_EXECUTED = new Set<string>(['high_risk_not_executed', 'critical_risk_not_executed']);
+const UNCOVERED = new Set<string>(['requirement_uncovered', ...RISK_UNCOVERED]);
+const NOT_EXECUTED = new Set<string>(['covered_not_executed', ...RISK_NOT_EXECUTED]);
+
+/** A coverage gap as readiness carries it: code, entity, reason, priority, acceptance. */
+function readinessGap(gap: CoverageGapView): ReadinessCoverageGap {
+  const active = gap.acceptance?.status === 'active' ? gap.acceptance : null;
+  return {
+    link: {
+      kind: gap.entityType,
+      id: gap.entity.id,
+      label: `${gap.entity.key}: ${gap.entity.title}`,
+      gap: {
+        id: gap.id,
+        type: gap.type,
+        severity: gap.severity,
+        reason: gap.reason.code,
+        riskLevel: gap.risk?.level ?? null,
+        priority: gap.risk?.priority ?? null,
+        acceptance:
+          active === null
+            ? null
+            : {
+                justification: active.justification,
+                acceptedBy: active.acceptedBy?.name ?? null,
+                acceptedAt: active.acceptedAt,
+                expiresAt: active.expiresAt,
+              },
+      },
+    },
+  };
+}
 const includes = (list: readonly string[], value: string) => list.includes(value);
 
 /**
@@ -47,6 +84,7 @@ export class ReleaseReadinessService {
     private readonly flaky: FlakyService,
     private readonly risk: RiskService,
     private readonly reviewPolicy: TestCaseReviewPolicyService,
+    private readonly coverageGaps: CoverageGapsService,
     private readonly readiness: ReleaseReadinessRepository,
     private readonly prisma: PrismaService,
   ) {}
@@ -112,19 +150,13 @@ export class ReleaseReadinessService {
       .map(defectLink);
     const reopened = data.defects.filter((d) => d.status === 'reopened').map(defectLink);
 
-    const requirementLink = (row: { requirementId: string; key: string; title: string }) => ({
-      kind: 'requirement' as const,
-      id: row.requirementId,
-      label: `${row.key}: ${row.title}`,
-    });
-    const covered = trace.rows.filter((row) => row.cases.length > 0);
-    const uncovered = trace.rows.filter((row) => row.cases.length === 0).map(requirementLink);
-    const notExecuted = covered
-      .filter((row) => row.cases.every((c) => c.status === 'untested'))
-      .map(requirementLink);
-    const failing = covered
-      .filter((row) => row.cases.some((c) => c.status === 'failed'))
-      .map(requirementLink);
+    // Coverage comes only from the coverage gaps of the release scope (S7-F11 debt).
+    const gaps = await this.coverageGaps.forRelease(release.projectId, releaseId);
+    const coverage = gaps.map(readinessGap);
+    const requirementGaps = gaps.filter((g) => g.entityType === 'requirement');
+    const uncoveredReqs = requirementGaps.filter((g) => UNCOVERED.has(g.type)).length;
+    const notExecutedReqs = requirementGaps.filter((g) => NOT_EXECUTED.has(g.type)).length;
+    const failingReqs = requirementGaps.filter((g) => g.type === 'coverage_failing').length;
 
     const flakyViews = await this.flaky.views(
       release.projectId,
@@ -154,7 +186,12 @@ export class ReleaseReadinessService {
       result: e.result,
     }));
 
-    const risk = await this.risk.releaseFacts(release.projectId, releaseId, trace.rows, data.cases);
+    const risk = await this.risk.releaseFacts(
+      release.projectId,
+      releaseId,
+      trace.rows.map((row) => row.requirementId),
+      data.cases,
+    );
     const { reviewRequired } = await this.reviewPolicy.policy(release.projectId);
 
     const facts: ReadinessFacts = {
@@ -169,10 +206,9 @@ export class ReleaseReadinessService {
       defects: { critical, high, reopened },
       cycles,
       plans,
-      requirements: { uncovered, notExecuted, failing },
+      coverage,
       flaky: risky,
       exploratory: { incomplete: incompleteSessions, openFindings },
-      risk: risk.facts,
       ...(reviewRequired
         ? {
             review: {
@@ -217,11 +253,11 @@ export class ReleaseReadinessService {
         },
         requirements: {
           total,
-          covered: covered.length,
-          uncovered: uncovered.length,
-          coveredNotExecuted: notExecuted.length,
-          failing: failing.length,
-          coverage: total === 0 ? null : Math.round((covered.length / total) * 1000) / 10,
+          covered: total - uncoveredReqs,
+          uncovered: uncoveredReqs,
+          coveredNotExecuted: notExecutedReqs,
+          failing: failingReqs,
+          coverage: total === 0 ? null : Math.round(((total - uncoveredReqs) / total) * 1000) / 10,
         },
         flaky: {
           flaky: flakyViews.filter((v) => v.status === 'flaky').length,
@@ -237,7 +273,18 @@ export class ReleaseReadinessService {
           openFindings: openFindings.length,
           convertedFindings: findings.filter((f) => f.defectId !== null).length,
         },
-        risk: risk.metrics,
+        risk: {
+          ...risk.metrics,
+          uncovered: gaps.filter((g) => RISK_UNCOVERED.has(g.type)).length,
+          notExecuted: gaps.filter((g) => RISK_NOT_EXECUTED.has(g.type)).length,
+        },
+        coverage: {
+          gaps: gaps.length,
+          byType: Object.fromEntries(
+            COVERAGE_GAP_TYPES.map((type) => [type, gaps.filter((g) => g.type === type).length]),
+          ) as ReleaseReadinessView['metrics']['coverage']['byType'],
+          accepted: gaps.filter((g) => g.acceptance?.status === 'active').length,
+        },
         review: reviewRequired
           ? {
               approved: risk.review.approved,

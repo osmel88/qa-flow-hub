@@ -31,9 +31,23 @@ const list: CoverageGapListView = {
       entityType: 'requirement',
       entity: { id: 'req_1', key: 'WEB-R-1', title: 'Refunds', status: 'draft' },
       project: { id: 'proj_1', key: 'WEB', name: 'Web' },
-      risk: { level: 'critical', score: 72 },
+      risk: { level: 'critical', score: 72, priority: 'P1' },
       reason: { code: 'no_cases', values: { linked: 0 }, message: 'No test case is linked.' },
       evidence,
+      acceptance: {
+        id: 'acc_1',
+        gapId: 'critical_risk_uncovered:requirement:req_1',
+        gapType: 'critical_risk_uncovered',
+        entityType: 'requirement',
+        entityId: 'req_1',
+        justification: 'Refunds ship behind a flag',
+        acceptedBy: { id: 'u1', name: 'Lead' },
+        acceptedAt: '2026-12-01T00:00:00.000Z',
+        expiresAt: null,
+        revokedAt: null,
+        revokedBy: null,
+        status: 'active',
+      },
       detectedAt: '2026-12-01T00:00:00.000Z',
     },
     {
@@ -52,11 +66,13 @@ const list: CoverageGapListView = {
         executedCases: 2,
         cases: [{ id: 'tc_1', key: 'WEB-TC-1', title: 'Pay' }],
       },
+      acceptance: null,
       detectedAt: '2026-12-01T00:00:00.000Z',
     },
   ],
   meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
   summary: {
+    accepted: 1,
     total: 2,
     byType: {
       requirement_uncovered: 0,
@@ -121,6 +137,11 @@ describe('Coverage gaps page', () => {
     const critical = await screen.findByTestId('gap-critical_risk_uncovered-WEB-R-1');
     expect(critical).toHaveTextContent('Critical risk without coverage');
     expect(critical).toHaveTextContent('No test case is linked.');
+    expect(critical).toHaveTextContent('Accepted');
+    expect(critical).toHaveTextContent('Refunds ship behind a flag');
+    expect(critical).toHaveTextContent('Still blocks the release (NO-GO) even when accepted.');
+    expect(screen.getByRole('button', { name: 'Revoke acceptance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept gap' })).toBeInTheDocument();
     const failing = screen.getByTestId('gap-coverage_failing-WEB-1');
     expect(failing).toHaveTextContent('1 covering case(s) failed in the latest execution.');
     expect(failing).toHaveTextContent('WEB-TC-1');
@@ -160,6 +181,9 @@ describe('Coverage gaps page', () => {
     const critical = await screen.findByTestId('gap-critical_risk_uncovered-WEB-R-1');
     expect(critical).toHaveTextContent('Riesgo crítico sin cobertura');
     expect(critical).toHaveTextContent('No tiene ningún caso de prueba vinculado.');
+    expect(critical).toHaveTextContent('Aceptado');
+    expect(critical).toHaveTextContent('Sigue bloqueando la release (NO-GO) aunque esté aceptado.');
+    expect(screen.queryByRole('button', { name: 'Aceptar hueco' })).not.toBeInTheDocument();
     expect(screen.getByTestId('gap-coverage_failing-WEB-1')).toHaveTextContent('Cobertura fallida');
     expect(
       await screen.findByText('Necesitas el permiso de gestión de riesgo para cambiarla.'),

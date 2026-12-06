@@ -79,6 +79,7 @@ const view = (overrides: Partial<ReleaseReadinessView> = {}): ReleaseReadinessVi
         convertedFindings: 0,
       },
       risk: { high: 0, critical: 0, uncovered: 0, notExecuted: 0 },
+      coverage: { gaps: 0, byType: {}, accepted: 0 },
     },
     thresholds: { minVerdicts: 5, maxFailedRate: 10 },
     computedAt: '2026-11-23T10:00:00.000Z',
@@ -132,6 +133,61 @@ describe('Release readiness', () => {
     expect(screen.getByText('12.345')).toBeInTheDocument();
     expect(screen.getByText('66,7%')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Informe de preparación imprimible' })).toBeVisible();
+  });
+
+  it('explains coverage gap items and marks accepted ones in EN and ES', async () => {
+    const gapItem = (type: string, accepted: boolean) => ({
+      kind: 'requirement',
+      id: `req_${type}`,
+      label: `WEB-R-1: ${type}`,
+      gap: {
+        id: `${type}:requirement:req_1`,
+        type,
+        severity: 'critical',
+        reason: 'never_executed',
+        riskLevel: 'critical',
+        priority: 'P1',
+        acceptance: accepted
+          ? {
+              justification: 'Hotfix window',
+              acceptedBy: 'Lead',
+              acceptedAt: '2026-11-20T00:00:00.000Z',
+              expiresAt: null,
+            }
+          : null,
+      },
+    });
+    const blocker = {
+      ...reason('critical_risk_uncovered', 'coverage', 1),
+      items: [gapItem('critical_risk_uncovered', true)],
+    } as ReadinessReason;
+    const accepted = {
+      ...reason('coverage_gaps_accepted', 'coverage', 1, 'warning'),
+      items: [gapItem('critical_risk_not_executed', true)],
+    } as ReadinessReason;
+    stub(view({ reasons: [blocker], blockers: [blocker], warnings: [accepted] }));
+    const { unmount } = renderScreen(<ReleaseReadinessSection releaseId="rel_1" />);
+    const still = (
+      await screen.findAllByTestId('readiness-gap-critical_risk_uncovered:requirement:req_1')
+    )[0];
+    expect(still).toHaveTextContent('critical_risk_uncovered');
+    expect(still).toHaveTextContent('never executed · priority P1');
+    expect(still).toHaveTextContent('accepted, still blocking');
+    expect(still).toHaveTextContent('Accepted by Lead: “Hotfix window”');
+    expect(
+      screen.getByText('1 coverage gap is accepted with a justification.'),
+    ).toBeInTheDocument();
+    unmount();
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    renderScreen(<ReleaseReadinessSection releaseId="rel_1" />);
+    const es = (
+      await screen.findAllByTestId('readiness-gap-critical_risk_not_executed:requirement:req_1')
+    )[0];
+    expect(es).toHaveTextContent('nunca ejecutado · prioridad P1');
+    expect(es).toHaveTextContent('Aceptado por Lead: «Hotfix window»');
+    expect(
+      screen.getByText('1 hueco de cobertura está aceptado con justificación.'),
+    ).toBeInTheDocument();
   });
 
   it('does not show rates below the minimum sample', async () => {

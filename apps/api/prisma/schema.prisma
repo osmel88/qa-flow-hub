@@ -539,6 +539,7 @@ model Organization {
   codeReviewSettings     CodeReviewSetting[]
   testCaseReviewSettings TestCaseReviewSetting[]
   coverageGapSettings    CoverageGapSetting[]
+  coverageGapAcceptances CoverageGapAcceptance[]
   defectWorkflows        DefectWorkflow[]
 
   testPlans TestPlan[]
@@ -672,6 +673,7 @@ model Project {
   codeReviewSetting      CodeReviewSetting?
   testCaseReviewSetting  TestCaseReviewSetting?
   coverageGapSetting     CoverageGapSetting?
+  coverageGapAcceptances CoverageGapAcceptance[]
   defectWorkflow         DefectWorkflow?
 
   testPlans TestPlan[]
@@ -1000,8 +1002,11 @@ model TestRun {
 
   /// Same project as the run: the composite key makes a cross-project link
   /// impossible in the database, not only in the service.
-  releaseId String?
-  release   Release? @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
+  releaseId      String?
+  release        Release?     @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
+  /// Stable environment of the run (S7-F11 debt); `environment` keeps the free-text label.
+  environmentId  String?
+  environmentRef Environment? @relation(fields: [environmentId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
 
   startedAt   DateTime?
   completedAt DateTime?
@@ -1024,6 +1029,7 @@ model TestRun {
   @@index([organizationId, projectId, status])
   @@index([organizationId, projectId, deletedAt])
   @@index([releaseId])
+  @@index([environmentId])
   @@map("test_runs")
 }
 
@@ -2135,6 +2141,8 @@ model Environment {
 
   exploratorySessions ExploratorySession[]
 
+  testRuns TestRun[]
+
   @@unique([id, projectId])
   @@index([organizationId, projectId])
   @@index([projectId, status, position])
@@ -2782,4 +2790,28 @@ model CoverageGapSetting {
   updatedAt                  DateTime     @updatedAt
 
   @@map("coverage_gap_settings")
+}
+
+/// Acceptance of a known coverage gap (S7-F11 debt): never hides the gap.
+/// One active (not revoked) row per gap id; revoking keeps the row.
+model CoverageGapAcceptance {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  gapId          String
+  gapType        String
+  entityType     String
+  entityId       String
+  justification  String
+  acceptedById   String?
+  acceptedAt     DateTime     @default(now())
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  revokedById    String?
+
+  @@index([organizationId, projectId])
+  @@index([projectId, gapId])
+  @@map("coverage_gap_acceptances")
 }

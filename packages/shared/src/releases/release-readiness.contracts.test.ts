@@ -1,12 +1,37 @@
 import { describe, expect, it } from 'vitest';
+import type { CoverageGapType } from '../coverage-gaps/coverage-gap.contracts.js';
 import {
   READINESS_MAX_FAILED_RATE,
   READINESS_MIN_VERDICTS,
+  type ReadinessCoverageGap,
   type ReadinessFacts,
   decideReadiness,
 } from './release-readiness.contracts.js';
 
 const link = (kind: 'defect' | 'requirement', id: string) => ({ kind, id, label: id });
+const gap = (
+  type: CoverageGapType,
+  id: string,
+  riskLevel: 'high' | 'critical' | null = null,
+  accepted = false,
+): ReadinessCoverageGap => ({
+  link: {
+    kind: id.startsWith('TC') ? 'test_case' : 'requirement',
+    id,
+    label: id,
+    gap: {
+      id: `${type}:requirement:${id}`,
+      type,
+      severity: 'high',
+      reason: 'no_cases',
+      riskLevel,
+      priority: null,
+      acceptance: accepted
+        ? { justification: 'Known', acceptedBy: 'Lead', acceptedAt: '2026-12-01', expiresAt: null }
+        : null,
+    },
+  },
+});
 
 function facts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
   return {
@@ -15,15 +40,9 @@ function facts(overrides: Partial<ReadinessFacts> = {}): ReadinessFacts {
     defects: { critical: [], high: [], reopened: [] },
     cycles: [{ id: 'c1', name: 'Cycle', status: 'completed' }],
     plans: [{ id: 'p1', name: 'Plan', status: 'completed' }],
-    requirements: { uncovered: [], notExecuted: [], failing: [] },
+    coverage: [],
     flaky: [],
     exploratory: { incomplete: [], openFindings: [] },
-    risk: {
-      criticalUncovered: [],
-      criticalNotExecuted: [],
-      highUncovered: [],
-      highNotExecuted: [],
-    },
     ...overrides,
   };
 }
@@ -110,11 +129,11 @@ describe('decideReadiness', () => {
       facts({
         execution: { verdicts: 10, pending: 3, failed: 0, blocked: 1, failedRate: 0 },
         defects: { critical: [], high: [link('defect', 'D-3')], reopened: [link('defect', 'D-3')] },
-        requirements: {
-          uncovered: [link('requirement', 'R-1')],
-          notExecuted: [link('requirement', 'R-2')],
-          failing: [link('requirement', 'R-3')],
-        },
+        coverage: [
+          gap('requirement_uncovered', 'R-1'),
+          gap('covered_not_executed', 'R-2'),
+          gap('coverage_failing', 'R-3'),
+        ],
         flaky: [{ kind: 'test_case', id: 'tc', label: 'TC-1', status: 'suspect' }],
         plans: [{ id: 'p', name: 'P', status: 'active' }],
         exploratory: {
@@ -131,13 +150,13 @@ describe('decideReadiness', () => {
       'defects_reopened',
       'tests_blocked',
       'executions_pending',
-      'requirements_uncovered',
-      'requirements_not_executed',
-      'requirements_failing',
       'flaky_tests',
       'plan_incomplete',
       'exploratory_incomplete',
       'findings_open',
+      'coverage_failing',
+      'requirement_uncovered',
+      'covered_not_executed',
     ]);
   });
 
@@ -180,30 +199,25 @@ describe('decideReadiness', () => {
     expect(outcome.decision).toBe('no_go');
   });
 
-  describe('risk-based testing (S7-F9)', () => {
-    const item = (id: string) => ({ kind: 'test_case' as const, id, label: id });
-    const empty = {
-      criticalUncovered: [],
-      criticalNotExecuted: [],
-      highUncovered: [],
-      highNotExecuted: [],
-    };
-
+  describe('coverage gaps (S7-F11 debt)', () => {
     it('blocks on a critical-risk item without coverage', () => {
       const outcome = decideReadiness(
-        facts({ risk: { ...empty, criticalUncovered: [link('requirement', 'REQ-1')] } }),
+        facts({ coverage: [gap('critical_risk_uncovered', 'REQ-1', 'critical')] }),
       );
       expect(outcome.decision).toBe('no_go');
       expect(outcome.blockers.map((r) => [r.code, r.source])).toEqual([
-        ['critical_risk_uncovered', 'risk'],
+        ['critical_risk_uncovered', 'coverage'],
       ]);
+      expect(outcome.blockers[0]?.items[0]?.gap?.id).toBe(
+        'critical_risk_uncovered:requirement:REQ-1',
+      );
     });
 
     it('blocks on a critical-risk case without execution, even with few verdicts', () => {
       const outcome = decideReadiness(
         facts({
           execution: { verdicts: 1, pending: 0, failed: 0, blocked: 0, failedRate: null },
-          risk: { ...empty, criticalNotExecuted: [item('TC-1')] },
+          coverage: [gap('critical_risk_not_executed', 'TC-1', 'critical')],
         }),
       );
       expect(outcome.decision).toBe('no_go');
@@ -213,11 +227,11 @@ describe('decideReadiness', () => {
     it('warns on high-risk items without coverage or execution', () => {
       const outcome = decideReadiness(
         facts({
-          risk: {
-            ...empty,
-            highUncovered: [link('requirement', 'REQ-2')],
-            highNotExecuted: [item('TC-2'), item('TC-3')],
-          },
+          coverage: [
+            gap('high_risk_uncovered', 'REQ-2', 'high'),
+            gap('high_risk_not_executed', 'TC-2', 'high'),
+            gap('high_risk_not_executed', 'TC-3', 'high'),
+          ],
         }),
       );
       expect(outcome.decision).toBe('go_with_risks');
@@ -225,6 +239,50 @@ describe('decideReadiness', () => {
         ['high_risk_uncovered', 1],
         ['high_risk_not_executed', 2],
       ]);
+    });
+
+    it('escalates failing coverage of a critical-risk item to a blocker', () => {
+      const outcome = decideReadiness(
+        facts({
+          coverage: [
+            gap('coverage_failing', 'REQ-3', 'critical'),
+            gap('coverage_failing', 'REQ-4', 'high'),
+          ],
+        }),
+      );
+      expect(outcome.decision).toBe('no_go');
+      expect(outcome.blockers.map((r) => [r.code, r.items.map((i) => i.id)])).toEqual([
+        ['coverage_failing', ['REQ-3']],
+      ]);
+      expect(outcome.warnings.map((r) => [r.code, r.items.map((i) => i.id)])).toEqual([
+        ['coverage_failing', ['REQ-4']],
+      ]);
+    });
+
+    it('degrades only acceptable gaps and keeps critical uncovered or failing blocking', () => {
+      const outcome = decideReadiness(
+        facts({
+          coverage: [
+            gap('critical_risk_not_executed', 'TC-4', 'critical', true),
+            gap('high_risk_uncovered', 'REQ-5', 'high', true),
+            gap('critical_risk_uncovered', 'REQ-6', 'critical', true),
+            gap('coverage_failing', 'REQ-7', 'critical', true),
+          ],
+        }),
+      );
+      expect(outcome.decision).toBe('no_go');
+      expect(outcome.blockers.map((r) => [r.code, r.items.map((i) => i.id)])).toEqual([
+        ['critical_risk_uncovered', ['REQ-6']],
+        ['coverage_failing', ['REQ-7']],
+      ]);
+      expect(outcome.blockers[0]?.items[0]?.gap?.acceptance?.justification).toBe('Known');
+      expect(outcome.warnings.map((r) => [r.code, r.items.map((i) => i.id)])).toEqual([
+        ['coverage_gaps_accepted', ['TC-4', 'REQ-5']],
+      ]);
+      const onlyDegradable = decideReadiness(
+        facts({ coverage: [gap('critical_risk_not_executed', 'TC-4', 'critical', true)] }),
+      );
+      expect(onlyDegradable.decision).toBe('go_with_risks');
     });
   });
 

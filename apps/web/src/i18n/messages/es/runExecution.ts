@@ -9,6 +9,10 @@ export const runExecution: Partial<Record<keyof typeof source, string>> = {
   'runExecution.editDescription': 'Descripción',
   'runExecution.editMilestone': 'Hito',
   'runExecution.editEnvironment': 'Entorno',
+  'runExecution.editEnvironmentRef': 'Entorno registrado',
+  'runExecution.editEnvironmentRefHint':
+    'Los huecos de cobertura filtran las ejecuciones por este entorno, no por la etiqueta.',
+  'runExecution.editNoEnvironment': 'Ninguno',
   'runExecution.editSave': 'Guardar',
   'runExecution.editCancel': 'Cancelar',
   'runExecution.editNameTooShort': 'El nombre debe tener al menos 3 caracteres.',

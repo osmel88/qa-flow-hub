@@ -79,6 +79,7 @@ export class TestRunsService {
       if (releaseId !== null) {
         await this.releases.assertAttachable(releaseId, project.id, tx);
       }
+      const environment = await this.environmentOf(input.environmentId, project.id, tx);
       const created = await this.runs.create(
         {
           projectId: project.id,
@@ -86,7 +87,8 @@ export class TestRunsService {
           name: input.name,
           ...nullableText('description', input.description),
           ...nullableText('milestone', input.milestone),
-          ...nullableText('environment', input.environment),
+          ...nullableText('environment', input.environment ?? environment?.name),
+          ...(environment === null ? {} : { environmentId: environment.id }),
           createdById: userId,
         },
         tx,
@@ -157,9 +159,21 @@ export class TestRunsService {
       }
       this.assertOpen(locked);
 
+      const environment =
+        input.environmentId == null
+          ? null
+          : await this.environmentOf(input.environmentId, run.projectId, tx);
       const result = await this.runs.update(
         id,
         {
+          ...(input.environmentId === undefined
+            ? {}
+            : {
+                environmentId: environment?.id ?? null,
+                ...(environment !== null && input.environment === undefined
+                  ? { environment: environment.name }
+                  : {}),
+              }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.milestone === undefined ? {} : { milestone: input.milestone }),
@@ -566,6 +580,24 @@ export class TestRunsService {
     }
     return runCase;
   }
+
+  /** A live, non-archived environment of the run's project (stable id, S7-F11 debt). */
+  private async environmentOf(
+    environmentId: string | null | undefined,
+    projectId: string,
+    tx: PrismaTransaction,
+  ): Promise<{ id: string; name: string } | null> {
+    if (environmentId == null) return null;
+    const environment = await tx.environment.findFirst({
+      where: { id: environmentId, projectId, deletedAt: null },
+      select: { id: true, name: true, status: true },
+    });
+    if (environment === null) throw new NotFoundError('Environment');
+    if (environment.status === 'archived') {
+      throw new ValidationError('An archived environment cannot be used for a new run');
+    }
+    return { id: environment.id, name: environment.name };
+  }
 }
 
 function nullableText<K extends string>(
@@ -650,6 +682,7 @@ function toTestRunView(run: TestRun, progress: RunProgress): TestRunView {
     description: run.description,
     milestone: run.milestone,
     environment: run.environment,
+    environmentId: run.environmentId,
     releaseId: run.releaseId,
     status: run.status,
     startedAt: run.startedAt?.toISOString() ?? null,

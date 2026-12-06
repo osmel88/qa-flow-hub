@@ -31,7 +31,7 @@ export const releaseReadiness = {
   'releaseReadiness.source.defects': 'defects',
   'releaseReadiness.source.test_cycles': 'test cycles',
   'releaseReadiness.source.test_plans': 'test plans',
-  'releaseReadiness.source.requirements': 'requirements coverage',
+  'releaseReadiness.source.coverage': 'coverage gaps',
   'releaseReadiness.source.flaky': 'flaky detection',
   'releaseReadiness.source.exploratory': 'exploratory testing',
   'releaseReadiness.source.risk': 'risk-based testing',
@@ -50,12 +50,6 @@ export const releaseReadiness = {
     '{count, plural, one {# defect was reopened} other {# defects were reopened}}.',
   'releaseReadiness.reason.flaky_tests':
     '{count, plural, one {# test case is} other {# test cases are}} flaky, suspect or failing repeatedly.',
-  'releaseReadiness.reason.requirements_uncovered':
-    '{count, plural, one {# requirement has} other {# requirements have}} no test case.',
-  'releaseReadiness.reason.requirements_not_executed':
-    '{count, plural, one {# covered requirement was} other {# covered requirements were}} not executed in the release.',
-  'releaseReadiness.reason.requirements_failing':
-    '{count, plural, one {# requirement has} other {# requirements have}} a failing test.',
   'releaseReadiness.reason.executions_pending':
     '{count, plural, one {# test case is} other {# test cases are}} not executed yet.',
   'releaseReadiness.reason.tests_failed':
@@ -72,6 +66,20 @@ export const releaseReadiness = {
     '{count, plural, one {# exploratory session is} other {# exploratory sessions are}} not finished.',
   'releaseReadiness.reason.findings_open':
     '{count, plural, one {# exploratory bug finding has} other {# exploratory bug findings have}} no defect yet.',
+  'releaseReadiness.reason.requirement_uncovered':
+    '{count, plural, one {# requirement has} other {# requirements have}} no effective test case.',
+  'releaseReadiness.reason.work_item_uncovered':
+    '{count, plural, one {# work item has} other {# work items have}} no effective test case.',
+  'releaseReadiness.reason.covered_not_executed':
+    '{count, plural, one {# covered item has} other {# covered items have}} no recent valid execution.',
+  'releaseReadiness.reason.coverage_failing':
+    '{count, plural, one {# item has} other {# items have}} failing or blocked coverage.',
+  'releaseReadiness.reason.coverage_gaps_accepted':
+    '{count, plural, one {# coverage gap is} other {# coverage gaps are}} accepted with a justification.',
+  'releaseReadiness.gapAccepted': 'Accepted by {user}: “{justification}”',
+  'releaseReadiness.gapExpires': 'until {date}',
+  'releaseReadiness.gapStillBlocks': 'accepted, still blocking',
+  'releaseReadiness.gapPriority': 'priority {priority}',
   'releaseReadiness.reason.critical_risk_uncovered':
     '{count, plural, one {# critical-risk item has} other {# critical-risk items have}} no test case.',
   'releaseReadiness.reason.critical_risk_not_executed':

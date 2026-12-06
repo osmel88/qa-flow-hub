@@ -414,11 +414,11 @@ describe('Release readiness report', () => {
       'high_defects_open',
       'tests_blocked',
       'executions_pending',
-      'requirements_uncovered',
-      'requirements_not_executed',
       'flaky_tests',
       'exploratory_incomplete',
       'findings_open',
+      'requirement_uncovered',
+      'covered_not_executed',
     ]);
     expect(view.warnings.find((w) => w.code === 'flaky_tests')?.items).toEqual([
       expect.objectContaining({ kind: 'test_case', id: flakyCase }),

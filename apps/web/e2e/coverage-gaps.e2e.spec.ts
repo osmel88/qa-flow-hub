@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 /**
  * Coverage gap detection (S7-F11): an uncovered requirement and work item
  * appear as gaps, the filters narrow the list, the project settings are saved,
- * and the screen works in English and Spanish. Every rule (reasons, risk
+ * a known gap is accepted with a justification and stays listed, and the
+ * screen works in English and Spanish. Every rule (reasons, risk
  * escalation, review policy, scope filters) is covered by the shared and
  * integration suites.
  */
@@ -66,6 +67,25 @@ test('coverage gaps list, filters and settings in EN/ES', async ({ page }) => {
     await expect(page.getByLabel('Recent execution window (days)')).toHaveValue('14');
   });
 
+  await test.step('the owner accepts the known gap with a justification', async () => {
+    const row = page.getByTestId('gap-requirement_uncovered-GAP-R-1');
+    await row.getByRole('button', { name: 'Accept gap' }).click();
+    const accept = row.getByRole('button', { name: 'Accept', exact: true });
+    await row.getByLabel('Justification').fill('short');
+    await expect(accept).toBeDisabled();
+    await row.getByLabel('Justification').fill('Out of scope for the pilot release');
+    await accept.click();
+    // The gap stays listed, marked as accepted with who and why.
+    await expect(row).toContainText('Accepted');
+    await expect(row).toContainText('Out of scope for the pilot release');
+    await expect(row).toContainText('By Gaps Owner');
+    await expect(page.getByText('Accepted: 1')).toBeVisible();
+    await page.getByLabel('Acceptance').selectOption('unaccepted');
+    await expect(row).toHaveCount(0);
+    await page.getByLabel('Acceptance').selectOption('');
+    await expect(row).toBeVisible();
+  });
+
   await test.step('the same screen in Spanish', async () => {
     await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
     await expect(
@@ -74,6 +94,8 @@ test('coverage gaps list, filters and settings in EN/ES', async ({ page }) => {
     const row = page.getByTestId('gap-requirement_uncovered-GAP-R-1');
     await expect(row).toContainText('Requisito sin cobertura');
     await expect(row).toContainText('No tiene ningún caso de prueba vinculado.');
+    await expect(row).toContainText('Aceptado');
+    await expect(page.getByText('Aceptados: 1')).toBeVisible();
     await expect(page.getByText('Personalizada para este proyecto.')).toBeVisible();
     await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
   });

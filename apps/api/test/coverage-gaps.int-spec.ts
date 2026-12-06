@@ -133,7 +133,7 @@ describe('Coverage gaps', () => {
   const STATUS: Record<string, string> = { P: 'passed', F: 'failed', B: 'blocked', S: 'skipped' };
   const run = async (
     cases: Record<string, string>,
-    extra: { environment?: string; releaseId?: string } = {},
+    extra: { environment?: string; environmentId?: string; releaseId?: string } = {},
   ): Promise<{ runId: string; results: Record<string, string> }> => {
     const runId = ok<{ id: string }>(
       await post('/api/v1/test-runs', {
@@ -400,8 +400,15 @@ describe('Coverage gaps', () => {
       await post('/api/v1/environments', { projectId: acme.projectId, name: 'staging' }),
       201,
     ).id;
-    await run({ [inRelease]: 'F' }, { releaseId, environment: 'staging' });
-    await run({ [elsewhere]: 'P' });
+    const inEnv = await run({ [inRelease]: 'F' }, { releaseId, environmentId });
+    // The label is filled from the stable environment.
+    expect(
+      ok<{ environment: string; environmentId: string }>(
+        await get(`/api/v1/test-runs/${inEnv.runId}`),
+      ),
+    ).toMatchObject({ environment: 'staging', environmentId });
+    // A free-text label alone is not attributed to the environment, even with the same name.
+    await run({ [elsewhere]: 'P' }, { environment: 'staging' });
     const releaseReq = await requirement('Release requirement', [inRelease]);
     const planReq = await requirement('Plan requirement', [inPlan]);
     const otherReq = await requirement('Other requirement', [elsewhere]);
@@ -409,8 +416,11 @@ describe('Coverage gaps', () => {
     const other = await workItem('Other story');
 
     const release = index(await gaps(`&releaseId=${releaseId}`));
+    // A release covers every live requirement (as its traceability does) and its work items.
     expect(release).toEqual({
       [`coverage_failing:${releaseReq}`]: 'failed',
+      [`covered_not_executed:${planReq}`]: 'never_executed',
+      [`covered_not_executed:${otherReq}`]: 'never_executed',
       [`work_item_uncovered:${releaseItem}`]: 'no_cases',
     });
 
@@ -458,6 +468,270 @@ describe('Coverage gaps', () => {
     ).id;
     expect((await get(`${gapsPath()}?releaseId=${foreignRelease}`)).statusCode).toBe(404);
     expect((await get(`${gapsPath()}?type=nope`)).statusCode).toBe(400);
+
+    const foreignEnvironment = ok<{ id: string }>(
+      await post(
+        '/api/v1/environments',
+        { projectId: globex.projectId, name: 'staging' },
+        globex.owner,
+        globex,
+      ),
+      201,
+    ).id;
+    expect((await get(`${gapsPath()}?environmentId=${foreignEnvironment}`)).statusCode).toBe(404);
+    const crossRun = await post('/api/v1/test-runs', {
+      projectId: acme.projectId,
+      name: 'Cross',
+      environmentId: foreignEnvironment,
+    });
+    expect(crossRun.statusCode).toBe(404);
+    ok(await post(`/api/v1/environments/${environmentId}/archive`, {}));
+    expect(
+      (
+        await post('/api/v1/test-runs', {
+          projectId: acme.projectId,
+          name: 'Archived env',
+          environmentId,
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  interface Readiness {
+    decision: string;
+    blockers: Array<{ code: string; items: Array<{ id: string; gap?: GapRef }> }>;
+    warnings: Array<{ code: string; items: Array<{ id: string; gap?: GapRef }> }>;
+  }
+  interface GapRef {
+    id: string;
+    type: string;
+    reason: string;
+    priority: string | null;
+    acceptance: { justification: string; acceptedBy: string | null } | null;
+  }
+  const readiness = async (releaseId: string) =>
+    ok<Readiness>(await get(`/api/v1/releases/${releaseId}/readiness`));
+  /** Five passed release verdicts so readiness is past its minimum sample. */
+  const sample = async (releaseId: string) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i += 1) ids.push(await testCase(`Sample ${i}`));
+    await run(Object.fromEntries(ids.map((id) => [id, 'P'])), { releaseId });
+  };
+  const readinessGaps = (view: Readiness) =>
+    [...view.blockers, ...view.warnings]
+      .flatMap((reason) => reason.items.map((item) => item.gap?.id))
+      .filter((id): id is string => id !== undefined)
+      .sort();
+  const codes = (reasons: Array<{ code: string }>) => reasons.map((r) => r.code);
+  const acceptPath = () => `${gapsPath()}/acceptances`;
+
+  it('feeds Release Readiness with exactly the release coverage gaps', async () => {
+    const releaseId = ok<{ id: string }>(
+      await post('/api/v1/releases', { projectId: acme.projectId, name: 'R2', version: '2.0.0' }),
+      201,
+    ).id;
+    const [ran, notRun, failed] = [
+      await testCase('Ran'),
+      await testCase('Not run'),
+      await testCase('Failed'),
+    ];
+    await run({ [ran]: 'P', [notRun]: 'U', [failed]: 'B' }, { releaseId });
+    await sample(releaseId);
+    const risky = await requirement('Risky refunds');
+    const failing = await requirement('Failing checkout', [failed]);
+    await requirement('Covered', [ran]);
+    await workItem('Release story', { releaseId });
+
+    await assess('requirement', risky, 'high');
+    let view = await readiness(releaseId);
+    let list = await gaps(`&releaseId=${releaseId}`);
+    expect(readinessGaps(view)).toEqual(list.data.map((gap) => gap.id).sort());
+    expect(view.decision).toBe('go_with_risks');
+    const high = view.warnings.find((w) => w.code === 'high_risk_uncovered');
+    expect(high?.items[0]?.gap).toMatchObject({
+      id: `high_risk_uncovered:requirement:${risky}`,
+      reason: 'no_cases',
+      priority: 'P2',
+      acceptance: null,
+    });
+    expect(codes(view.warnings)).toEqual(
+      expect.arrayContaining(['coverage_failing', 'work_item_uncovered']),
+    );
+
+    // Failing coverage escalates with the item's risk.
+    await assess('requirement', failing, 'critical');
+    await assess('requirement', risky, 'critical');
+    await assess('test_case', notRun, 'critical');
+    view = await readiness(releaseId);
+    list = await gaps(`&releaseId=${releaseId}`);
+    expect(readinessGaps(view)).toEqual(list.data.map((gap) => gap.id).sort());
+    expect(view.decision).toBe('no_go');
+    expect(codes(view.blockers)).toEqual([
+      'critical_risk_uncovered',
+      'critical_risk_not_executed',
+      'coverage_failing',
+    ]);
+
+    // Settings are shared: blocked counts as evidence, a window of 1 day makes nothing stale here.
+    ok(
+      await put(settingsPath(), {
+        recentExecutionDays: 1,
+        blockedCountsAsEvidence: true,
+        unapprovedCountsAsCoverage: false,
+      }),
+    );
+    view = await readiness(releaseId);
+    list = await gaps(`&releaseId=${releaseId}`);
+    expect(readinessGaps(view)).toEqual(list.data.map((gap) => gap.id).sort());
+  });
+
+  it('accepts known gaps with an audited justification and keeps critical uncovered blocking', async () => {
+    const releaseId = ok<{ id: string }>(
+      await post('/api/v1/releases', { projectId: acme.projectId, name: 'R3', version: '3.0.0' }),
+      201,
+    ).id;
+    const notRun = await testCase('Not run');
+    await run({ [notRun]: 'U' }, { releaseId });
+    await sample(releaseId);
+    await assess('test_case', notRun, 'critical');
+    const uncovered = await requirement('Critical refunds');
+    await assess('requirement', uncovered, 'critical');
+    const notExecutedId = `critical_risk_not_executed:test_case:${notRun}`;
+    const uncoveredId = `critical_risk_uncovered:requirement:${uncovered}`;
+
+    expect((await readiness(releaseId)).decision).toBe('no_go');
+    const tester = await acme.addMember('tester');
+    const lead = await acme.addMember('qa_lead', 'lead');
+    const body = { gapId: notExecutedId, justification: 'Covered by the hotfix smoke test' };
+    expect((await post(acceptPath(), { gapId: notExecutedId })).statusCode).toBe(400);
+    expect((await post(acceptPath(), { ...body, justification: 'short' })).statusCode).toBe(400);
+    expect((await post(acceptPath(), body, tester)).statusCode).toBe(403);
+    expect((await post(`${gapsPath(globex)}/acceptances`, body)).statusCode).toBe(404);
+    expect((await post(acceptPath(), body, globex.owner, globex)).statusCode).toBe(404);
+    expect(
+      (
+        await post(acceptPath(), {
+          ...body,
+          gapId: `requirement_uncovered:requirement:${uncovered}`,
+        })
+      ).statusCode,
+    ).toBe(404);
+    const past = new Date(Date.now() - DAY).toISOString();
+    const far = new Date(Date.now() + 400 * DAY).toISOString();
+    expect((await post(acceptPath(), { ...body, expiresAt: past })).statusCode).toBe(400);
+    expect((await post(acceptPath(), { ...body, expiresAt: far })).statusCode).toBe(400);
+
+    const accepted = ok<{ id: string; status: string; acceptedBy: { name: string } }>(
+      await post(
+        acceptPath(),
+        { ...body, expiresAt: new Date(Date.now() + 7 * DAY).toISOString() },
+        lead,
+      ),
+      201,
+    );
+    expect(accepted.status).toBe('active');
+    expect((await post(acceptPath(), body, lead)).statusCode).toBe(409);
+    ok(
+      await post(
+        acceptPath(),
+        { gapId: uncoveredId, justification: 'Legal sign-off pending, tracked' },
+        lead,
+      ),
+      201,
+    );
+
+    // The gaps stay listed and marked; only the degradable one leaves the blockers.
+    const list = await gaps(`&releaseId=${releaseId}`);
+    expect(list.data.map((gap) => gap.id)).toEqual(
+      expect.arrayContaining([notExecutedId, uncoveredId]),
+    );
+    expect((list.summary as { accepted?: number }).accepted).toBe(2);
+    expect((await gaps('&acceptance=unaccepted')).data.map((g) => g.id)).not.toContain(
+      notExecutedId,
+    );
+    let view = await readiness(releaseId);
+    expect(view.decision).toBe('no_go');
+    expect(codes(view.blockers)).toEqual(['critical_risk_uncovered']);
+    expect(view.blockers[0]?.items[0]?.gap?.acceptance).toMatchObject({
+      justification: 'Legal sign-off pending, tracked',
+    });
+    expect(view.warnings.find((w) => w.code === 'coverage_gaps_accepted')?.items[0]?.gap?.id).toBe(
+      notExecutedId,
+    );
+
+    // Covering the critical requirement leaves only the accepted gap: GO WITH RISKS.
+    const cover = await testCase('Refund case');
+    await run({ [cover]: 'P' }, { releaseId });
+    ok(
+      await post('/api/v1/traceability/links', {
+        sourceType: 'requirement',
+        sourceId: uncovered,
+        targetType: 'test_case',
+        targetId: cover,
+        linkType: 'verifies',
+      }),
+      201,
+    );
+    view = await readiness(releaseId);
+    expect(codes(view.blockers)).toEqual([]);
+    expect(view.decision).toBe('go_with_risks');
+
+    // Expiry: an expired acceptance no longer degrades the gap.
+    await owner.coverageGapAcceptance.update({
+      where: { id: accepted.id },
+      data: { acceptedAt: new Date(Date.now() - 3 * DAY), expiresAt: new Date(Date.now() - DAY) },
+    });
+    view = await readiness(releaseId);
+    expect(codes(view.blockers)).toEqual(['critical_risk_not_executed']);
+    const expired = (await gaps()).data.find((gap) => gap.id === notExecutedId) as unknown as {
+      acceptance: { status: string };
+    };
+    expect(expired.acceptance.status).toBe('expired');
+    // Re-accepting an expired gap closes the old row and opens a new one.
+    const renewed = ok<{ id: string }>(await post(acceptPath(), body, lead), 201);
+    expect((await readiness(releaseId)).blockers).toEqual([]);
+
+    // Revoke keeps the row as history.
+    expect((await request('DELETE', `${acceptPath()}/${renewed.id}`, as(tester))).statusCode).toBe(
+      403,
+    );
+    expect(
+      (
+        await request(
+          'DELETE',
+          `${gapsPath(globex)}/acceptances/${renewed.id}`,
+          as(globex.owner, undefined, globex),
+        )
+      ).statusCode,
+    ).toBe(404);
+    ok(await request('DELETE', `${acceptPath()}/${renewed.id}`, as(lead)));
+    expect((await request('DELETE', `${acceptPath()}/${renewed.id}`, as(lead))).statusCode).toBe(
+      409,
+    );
+    expect(codes((await readiness(releaseId)).blockers)).toEqual(['critical_risk_not_executed']);
+    const history = ok<Array<{ status: string }>>(
+      await get(`${acceptPath()}?gapId=${encodeURIComponent(notExecutedId)}`, tester),
+    );
+    expect(history.map((row) => row.status).sort()).toEqual(['revoked', 'revoked']);
+    expect((await get(acceptPath(), globex.owner, globex)).statusCode).toBe(404);
+
+    const audit = await owner.auditLog.findMany({
+      where: { entityType: 'CoverageGapAcceptance' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audit.map((row) => row.action)).toEqual(['create', 'create', 'create', 'revoke']);
+    expect(audit[0]?.changes).toMatchObject({
+      after: { gapId: notExecutedId, justification: 'Covered by the hotfix smoke test' },
+    });
+
+    const appRole = new PrismaClient({ datasources: { db: { url: appRoleUrl() } } });
+    try {
+      await expect(
+        appRole.$executeRawUnsafe(`DELETE FROM "coverage_gap_acceptances"`),
+      ).rejects.toThrow();
+    } finally {
+      await appRole.$disconnect();
+    }
   });
 
   it('isolates tenants and projects and enforces permissions, validation and audit', async () => {

@@ -778,3 +778,39 @@ Shared rule tests; integration: each gap type and reason, risk escalation,
 review policy and `unapprovedCountsAsCoverage`, blocked setting, recent
 window, release/plan/cycle/environment filters, tenant/project isolation,
 permissions, settings validation and audit; Web unit EN/ES; E2E.
+
+### Debt fix (before S7-F12)
+
+Three corrections, migration `20270613100000_coverage_gap_acceptances_run_environment`:
+
+1. **Release Readiness reuses Coverage Gaps.** `ReleaseReadinessService` calls
+   `CoverageGapsService.forRelease()` (same rules, settings and acceptances as
+   `GET …/coverage-gaps?releaseId=`) and no longer derives requirement or risk
+   coverage itself. `ReadinessFacts.requirements` and `ReadinessFacts.risk` are
+   replaced by `ReadinessFacts.coverage`; each item carries `gap` (id, type,
+   severity, reason, risk level, priority, acceptance). Mapping:
+   - blockers (NO-GO): `critical_risk_uncovered`, `critical_risk_not_executed`,
+     `coverage_failing` of a critical-risk item;
+   - warnings (GO WITH RISKS): every other gap, with the gap type as reason code
+     (`high_risk_uncovered`, `high_risk_not_executed`, `coverage_failing`,
+     `requirement_uncovered`, `work_item_uncovered`, `covered_not_executed`).
+     The release scope covers every live requirement (as release traceability
+     does), the release's work items and the cases of its runs. The old codes
+     `requirements_uncovered | requirements_not_executed | requirements_failing`
+     are gone; `metrics.requirements` and `metrics.risk` counts come from the gaps.
+2. **Accepted gaps.** `POST /projects/:id/coverage-gaps/acceptances`
+   (`risk.manage`) with `gapId`, a justification of 10–2000 characters and an
+   optional `expiresAt` (future, at most 365 days). The gap must exist now;
+   one active acceptance per gap (409 otherwise); `DELETE …/acceptances/:id`
+   revokes and keeps the row; `GET …/acceptances` lists history. Create and
+   revoke are audited; the table has RLS and the app role cannot delete rows.
+   Accepted gaps stay in every list, marked with who, when, why and until when.
+   In readiness, `acceptanceDegrades()` decides: `critical_risk_uncovered` and
+   failing coverage of a critical item keep blocking (the acceptance is shown on
+   the blocker); every other accepted gap moves to the
+   `coverage_gaps_accepted` warning. An expired acceptance no longer applies.
+3. **Stable environment filter.** `test_runs.environmentId` (composite FK to
+   the same project's environment) is set from the run create/edit form or
+   API; the free-text `environment` stays. The migration backfills only
+   unambiguous same-project name matches. The coverage filter uses
+   `environmentId` and the cycle's environment, never names.

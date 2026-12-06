@@ -1,4 +1,5 @@
 import {
+  acceptanceDegrades,
   COVERAGE_GAP_ENTITY_TYPES,
   COVERAGE_GAP_SEVERITIES,
   COVERAGE_GAP_TYPES,
@@ -13,7 +14,7 @@ import type {
   RiskLevel,
 } from '@qa-flow-hub/shared';
 import type { BadgeTone } from '@qa-flow-hub/ui';
-import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
+import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -70,6 +71,8 @@ export function CoverageGapsPage(): React.JSX.Element {
   const [entityType, setEntityType] = useState<CoverageGapEntityType | ''>('');
   const [riskLevel, setRiskLevel] = useState<RiskLevel | ''>('');
   const [environmentId, setEnvironmentId] = useState('');
+  const [acceptance, setAcceptance] = useState<'accepted' | 'unaccepted' | ''>('');
+  const { can } = useProjectPermissions(projectId);
   const scope = Object.fromEntries(
     SCOPE_PARAMS.flatMap((key) => {
       const value = params.get(key);
@@ -90,6 +93,7 @@ export function CoverageGapsPage(): React.JSX.Element {
       entityType,
       riskLevel,
       environmentId,
+      acceptance,
       scope,
     ],
     queryFn: () =>
@@ -100,6 +104,7 @@ export function CoverageGapsPage(): React.JSX.Element {
         ...(entityType === '' ? {} : { entityType }),
         ...(riskLevel === '' ? {} : { riskLevel }),
         ...(environmentId === '' ? {} : { environmentId }),
+        ...(acceptance === '' ? {} : { acceptance }),
       }),
     enabled: activeProjectId !== null,
   });
@@ -192,6 +197,18 @@ export function CoverageGapsPage(): React.JSX.Element {
               setEnvironmentId(event.target.value);
             }}
           />
+          <SelectField
+            label={t('coverageGaps.acceptanceFilter')}
+            value={acceptance}
+            options={[
+              { value: '', label: t('coverageGaps.anyAcceptance') },
+              { value: 'accepted', label: t('coverageGaps.onlyAccepted') },
+              { value: 'unaccepted', label: t('coverageGaps.onlyUnaccepted') },
+            ]}
+            onChange={(event) => {
+              setAcceptance(event.target.value as 'accepted' | 'unaccepted' | '');
+            }}
+          />
         </div>
         {summary !== undefined && (
           <p data-testid="coverage-gaps-summary">
@@ -200,7 +217,12 @@ export function CoverageGapsPage(): React.JSX.Element {
               <Badge key={s} tone={SEVERITY_TONE[s]}>
                 {t(`coverageGaps.severity.${s}`)}: {formatNumber(summary.bySeverity[s])}
               </Badge>
-            ))}
+            ))}{' '}
+            {summary.accepted > 0 && (
+              <Badge tone="info">
+                {t('coverageGaps.acceptedCount', { count: summary.accepted })}
+              </Badge>
+            )}
           </p>
         )}
         <DataState
@@ -218,6 +240,7 @@ export function CoverageGapsPage(): React.JSX.Element {
                 <th scope="col">{t('risk.level')}</th>
                 <th scope="col">{t('coverageGaps.reason')}</th>
                 <th scope="col">{t('coverageGaps.evidence')}</th>
+                <th scope="col">{t('coverageGaps.acceptance')}</th>
               </tr>
             </thead>
             <tbody>
@@ -251,6 +274,9 @@ export function CoverageGapsPage(): React.JSX.Element {
                       </>
                     )}
                   </td>
+                  <td>
+                    <GapAcceptance gap={gap} projectId={projectId} editable={can('risk.manage')} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -259,6 +285,148 @@ export function CoverageGapsPage(): React.JSX.Element {
       </section>
       <CoverageGapSettingsCard projectId={activeProjectId} />
     </>
+  );
+}
+
+/**
+ * Acceptance of a known gap: the gap stays listed, marked as accepted. Critical
+ * uncovered (and critical failing) gaps keep blocking readiness when accepted.
+ */
+export function GapAcceptance({
+  gap,
+  projectId,
+  editable,
+}: {
+  gap: CoverageGapView;
+  projectId: string;
+  editable: boolean;
+}): React.JSX.Element {
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [justification, setJustification] = useState('');
+  const [expiresAt, setExpiresAt] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const done = async () => {
+    setOpen(false);
+    setJustification('');
+    setExpiresAt('');
+    setError(null);
+    await client.invalidateQueries({ queryKey: ['coverage-gaps'] });
+    await client.invalidateQueries({ queryKey: ['releases'] });
+  };
+  const onError = (cause: unknown) => {
+    setError(cause instanceof ApiError ? cause.message : t('coverageGaps.acceptFailed'));
+  };
+  const accept = useMutation({
+    mutationFn: () =>
+      coverageGapsApi.accept(projectId, {
+        gapId: gap.id,
+        justification: justification.trim(),
+        ...(expiresAt === ''
+          ? {}
+          : { expiresAt: new Date(`${expiresAt}T23:59:59Z`).toISOString() }),
+      }),
+    onSuccess: done,
+    onError,
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => coverageGapsApi.revoke(projectId, id),
+    onSuccess: done,
+    onError,
+  });
+  const current = gap.acceptance;
+  const keepsBlocking = !acceptanceDegrades(gap.type, gap.risk?.level ?? null);
+  const tooShort = justification.trim().length < 10;
+  return (
+    <div data-testid={`acceptance-${gap.id}`}>
+      {current !== null && (
+        <>
+          <Badge tone={current.status === 'active' ? 'info' : 'neutral'}>
+            {t(`coverageGaps.acceptance.${current.status === 'active' ? 'active' : 'expired'}`)}
+          </Badge>
+          <br />
+          <small>
+            {t('coverageGaps.acceptedBy', {
+              user: current.acceptedBy?.name ?? '—',
+              date: formatDateTime(current.acceptedAt),
+            })}
+            {current.expiresAt !== null &&
+              ` · ${t('coverageGaps.expires', { date: formatDateTime(current.expiresAt) })}`}
+          </small>
+          <br />
+          <q>{current.justification}</q>
+          {current.status === 'active' && keepsBlocking && (
+            <>
+              <br />
+              <small>{t('coverageGaps.stillBlocks')}</small>
+            </>
+          )}
+          {editable && current.status === 'active' && (
+            <>
+              <br />
+              <Button
+                variant="secondary"
+                disabled={revoke.isPending}
+                onClick={() => {
+                  revoke.mutate(current.id);
+                }}
+              >
+                {t('coverageGaps.revoke')}
+              </Button>
+            </>
+          )}
+        </>
+      )}
+      {current === null && !editable && '—'}
+      {editable && current?.status !== 'active' && !open && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          {t('coverageGaps.accept')}
+        </Button>
+      )}
+      {open && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            accept.mutate();
+          }}
+        >
+          {keepsBlocking && <p className="muted">{t('coverageGaps.stillBlocks')}</p>}
+          <TextAreaField
+            label={t('coverageGaps.justification')}
+            hint={t('coverageGaps.justificationHint')}
+            value={justification}
+            onChange={(event) => {
+              setJustification(event.target.value);
+            }}
+          />
+          <TextField
+            type="date"
+            label={t('coverageGaps.expiresAt')}
+            value={expiresAt}
+            onChange={(event) => {
+              setExpiresAt(event.target.value);
+            }}
+          />
+          <Button type="submit" disabled={tooShort || accept.isPending}>
+            {t('coverageGaps.confirmAccept')}
+          </Button>{' '}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setOpen(false);
+            }}
+          >
+            {t('coverageGaps.cancel')}
+          </Button>
+        </form>
+      )}
+      {error !== null && <p role="alert">{error}</p>}
+    </div>
   );
 }
 

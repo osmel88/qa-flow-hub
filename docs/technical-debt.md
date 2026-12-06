@@ -1633,13 +1633,20 @@ Still open:
   will need a cached or incremental projection.
 - **No gap history or trend:** gaps are not snapshotted, so there is no
   "gaps over time" view and no notification when a new gap appears.
-- **No acknowledgement or waiver:** a known gap cannot be accepted with a
-  rationale; it stays listed until the data changes.
-- **Release Readiness does not read gaps:** readiness keeps its own
-  requirement coverage rules; unifying both is a later decision.
 - **Plans and cycles have no direct requirement link:** their scope reaches
   requirements only through their cases.
-- **Environment filter matches runs by name** (and cycles by id): a run whose
-  free-text environment differs from the environment name is not counted.
+- **Legacy runs without a stable environment:** the debt fix
+  (`20270613100000_coverage_gap_acceptances_run_environment`) backfilled
+  `test_runs.environmentId` only where the free text matched exactly one live
+  environment of the project (trimmed, case-insensitive). Runs with no or an
+  ambiguous match keep only the text and are not attributed by the
+  environment filter until someone picks the environment in the run's edit form.
+- **Acceptances are tied to the gap id** (`type:entityType:entityId`): if the
+  reason changes (for example `never_executed` → `stale`) the acceptance still
+  applies; if the type changes (escalation by risk) it does not.
+- **No admin override for critical uncovered gaps:** an accepted
+  `critical_risk_uncovered` (or failing coverage of a critical item) keeps
+  blocking; the only way out is coverage or lowering the assessed risk.
+- **No reminders when an acceptance is about to expire.**
 - **Messages are English in the API;** the Web localizes from the reason code
   and values.

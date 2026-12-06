@@ -1,4 +1,10 @@
 import type { ExecutionKpis } from '../analytics/analytics.contracts.js';
+import type {
+  CoverageGapReason,
+  CoverageGapSeverity,
+  CoverageGapType,
+} from '../coverage-gaps/coverage-gap.contracts.js';
+import { acceptanceDegrades } from '../coverage-gaps/coverage-gap.contracts.js';
 import type { DefectSeverity } from '../defects/defect.contracts.js';
 import type { FlakyStatus } from '../flaky/flaky.contracts.js';
 import { QA_METRICS_MIN_VERDICTS, SampledRates } from '../qa-metrics/qa-metrics.contracts.js';
@@ -25,7 +31,7 @@ export const READINESS_SOURCES = [
   'defects',
   'test_cycles',
   'test_plans',
-  'requirements',
+  'coverage',
   'flaky',
   'exploratory',
   'risk',
@@ -41,9 +47,11 @@ export const READINESS_REASON_CODES = [
   'high_defects_open',
   'defects_reopened',
   'flaky_tests',
-  'requirements_uncovered',
-  'requirements_not_executed',
-  'requirements_failing',
+  'requirement_uncovered',
+  'work_item_uncovered',
+  'covered_not_executed',
+  'coverage_failing',
+  'coverage_gaps_accepted',
   'executions_pending',
   'tests_failed',
   'tests_blocked',
@@ -78,6 +86,28 @@ export interface ReadinessLink {
   kind: ReadinessLinkKind;
   id: string;
   label: string;
+  /** Set when the item comes from a coverage gap (S7-F11): code, reason and priority. */
+  gap?: ReadinessGapRef;
+}
+
+export interface ReadinessGapRef {
+  id: string;
+  type: CoverageGapType;
+  severity: CoverageGapSeverity;
+  reason: CoverageGapReason;
+  riskLevel: 'low' | 'medium' | 'high' | 'critical' | null;
+  priority: string | null;
+  acceptance: {
+    justification: string;
+    acceptedBy: string | null;
+    acceptedAt: string;
+    expiresAt: string | null;
+  } | null;
+}
+
+/** A coverage gap of the release scope as readiness consumes it. */
+export interface ReadinessCoverageGap {
+  link: ReadinessLink & { gap: ReadinessGapRef };
 }
 
 export interface ReadinessReason {
@@ -104,25 +134,14 @@ export interface ReadinessFacts {
   defects: { critical: ReadinessLink[]; high: ReadinessLink[]; reopened: ReadinessLink[] };
   cycles: Array<{ id: string; name: string; status: string }>;
   plans: Array<{ id: string; name: string; status: string }>;
-  requirements: {
-    uncovered: ReadinessLink[];
-    notExecuted: ReadinessLink[];
-    failing: ReadinessLink[];
-  };
+  /**
+   * Coverage gaps of the release scope (S7-F11), computed by the coverage gap
+   * service with the project settings; readiness never re-derives coverage.
+   */
+  coverage: ReadinessCoverageGap[];
   /** Cases of the release whose effective flaky status is flaky, suspect or failing. */
   flaky: Array<ReadinessLink & { status: FlakyStatus }>;
   exploratory: { incomplete: ReadinessLink[]; openFindings: ReadinessLink[] };
-  /**
-   * Risk-based testing (S7-F9): critical items are blockers, high items warnings.
-   * Uncovered = release requirements/work items without a linked case;
-   * not executed = release cases (or their requirements) without an executed result.
-   */
-  risk: {
-    criticalUncovered: ReadinessLink[];
-    criticalNotExecuted: ReadinessLink[];
-    highUncovered: ReadinessLink[];
-    highNotExecuted: ReadinessLink[];
-  };
   /**
    * Test case review (S7-F10 debt). Only present when the project requires
    * review: release cases not approved at their current version, and the
@@ -287,24 +306,6 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     execution.pending,
   );
   warn(
-    'requirements_uncovered',
-    'requirements',
-    facts.requirements.uncovered,
-    `${n(facts.requirements.uncovered.length, 'requirement has', 'requirements have')} no test case.`,
-  );
-  warn(
-    'requirements_not_executed',
-    'requirements',
-    facts.requirements.notExecuted,
-    `${n(facts.requirements.notExecuted.length, 'covered requirement was', 'covered requirements were')} not executed in the release.`,
-  );
-  warn(
-    'requirements_failing',
-    'requirements',
-    facts.requirements.failing,
-    `${n(facts.requirements.failing.length, 'requirement has', 'requirements have')} a failing test.`,
-  );
-  warn(
     'flaky_tests',
     'flaky',
     facts.flaky.map(({ kind, id, label }) => ({ kind, id, label })),
@@ -332,41 +333,7 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     `${n(facts.exploratory.openFindings.length, 'exploratory finding has', 'exploratory findings have')} no defect yet.`,
   );
 
-  const { risk } = facts;
-  if (risk.criticalUncovered.length > 0) {
-    blockers.push(
-      reason(
-        'blocker',
-        'critical_risk_uncovered',
-        'risk',
-        risk.criticalUncovered,
-        `${n(risk.criticalUncovered.length, 'critical-risk item has', 'critical-risk items have')} no test case.`,
-      ),
-    );
-  }
-  if (risk.criticalNotExecuted.length > 0) {
-    blockers.push(
-      reason(
-        'blocker',
-        'critical_risk_not_executed',
-        'risk',
-        risk.criticalNotExecuted,
-        `${n(risk.criticalNotExecuted.length, 'critical-risk item was', 'critical-risk items were')} not executed.`,
-      ),
-    );
-  }
-  warn(
-    'high_risk_uncovered',
-    'risk',
-    risk.highUncovered,
-    `${n(risk.highUncovered.length, 'high-risk item has', 'high-risk items have')} no test case.`,
-  );
-  warn(
-    'high_risk_not_executed',
-    'risk',
-    risk.highNotExecuted,
-    `${n(risk.highNotExecuted.length, 'high-risk item was', 'high-risk items were')} not executed.`,
-  );
+  coverageReasons(facts.coverage, blockers, warnings);
 
   if (facts.review !== undefined) {
     warn(
@@ -411,6 +378,93 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
   return { decision: 'go', reasons: [passed], blockers, warnings };
 }
 
+/** Readiness reason per gap type; the code is the gap type itself. */
+const GAP_MESSAGES: Record<CoverageGapType, [string, string, string]> = {
+  requirement_uncovered: ['requirement has', 'requirements have', 'no effective test case.'],
+  work_item_uncovered: ['work item has', 'work items have', 'no effective test case.'],
+  covered_not_executed: ['covered item has', 'covered items have', 'no recent valid execution.'],
+  coverage_failing: ['item has', 'items have', 'failing or blocked coverage.'],
+  high_risk_uncovered: ['high-risk item has', 'high-risk items have', 'no test case.'],
+  critical_risk_uncovered: ['critical-risk item has', 'critical-risk items have', 'no test case.'],
+  high_risk_not_executed: ['high-risk item was', 'high-risk items were', 'not executed recently.'],
+  critical_risk_not_executed: [
+    'critical-risk item was',
+    'critical-risk items were',
+    'not executed recently.',
+  ],
+};
+const GAP_ORDER: CoverageGapType[] = [
+  'critical_risk_uncovered',
+  'critical_risk_not_executed',
+  'coverage_failing',
+  'high_risk_uncovered',
+  'high_risk_not_executed',
+  'requirement_uncovered',
+  'work_item_uncovered',
+  'covered_not_executed',
+];
+
+/**
+ * Coverage gap → readiness (S7-F11 debt):
+ * - `critical_risk_uncovered`, `critical_risk_not_executed` and `coverage_failing`
+ *   of a critical-risk item are blockers (NO-GO);
+ * - every other gap is a warning (GO WITH RISKS);
+ * - an active acceptance moves a gap to the `coverage_gaps_accepted` warning
+ *   only when {@link acceptanceDegrades} allows it; otherwise it stays where it
+ *   was, with the acceptance attached to the item.
+ */
+export function coverageReasons(
+  gaps: readonly ReadinessCoverageGap[],
+  blockers: ReadinessReason[],
+  warnings: ReadinessReason[],
+): void {
+  const accepted: ReadinessLink[] = [];
+  for (const type of GAP_ORDER) {
+    const items: ReadinessLink[] = [];
+    const critical: ReadinessLink[] = [];
+    for (const { link } of gaps) {
+      if (link.gap.type !== type) continue;
+      if (link.gap.acceptance !== null && acceptanceDegrades(type, link.gap.riskLevel)) {
+        accepted.push(link);
+        continue;
+      }
+      const blocks =
+        type === 'critical_risk_uncovered' ||
+        type === 'critical_risk_not_executed' ||
+        (type === 'coverage_failing' && link.gap.riskLevel === 'critical');
+      (blocks ? critical : items).push(link);
+    }
+    const [one, many, tail] = GAP_MESSAGES[type];
+    if (critical.length > 0) {
+      blockers.push(
+        reason(
+          'blocker',
+          type,
+          'coverage',
+          critical,
+          `${plural(critical.length, one, many)} ${tail}`,
+        ),
+      );
+    }
+    if (items.length > 0) {
+      warnings.push(
+        reason('warning', type, 'coverage', items, `${plural(items.length, one, many)} ${tail}`),
+      );
+    }
+  }
+  if (accepted.length > 0) {
+    warnings.push(
+      reason(
+        'warning',
+        'coverage_gaps_accepted',
+        'coverage',
+        accepted,
+        `${plural(accepted.length, 'coverage gap is', 'coverage gaps are')} accepted with a justification.`,
+      ),
+    );
+  }
+}
+
 export interface ReadinessProgressRow {
   id: string;
   name: string;
@@ -447,6 +501,7 @@ export interface ReleaseReadinessView {
       critical: ReadinessLink[];
       high: ReadinessLink[];
     };
+    /** Requirement counts derived from the release's coverage gaps. */
     requirements: {
       total: number;
       covered: number;
@@ -477,6 +532,8 @@ export interface ReleaseReadinessView {
       uncovered: number;
       notExecuted: number;
     };
+    /** Coverage gaps of the release scope by type, and how many are accepted. */
+    coverage: { gaps: number; byType: Record<CoverageGapType, number>; accepted: number };
     /** Null when the project does not require review. */
     review: { approved: number; notApproved: number; highRiskNotApproved: number } | null;
   };

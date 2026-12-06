@@ -7,6 +7,10 @@ export const runExecution = {
   'runExecution.editDescription': 'Description',
   'runExecution.editMilestone': 'Milestone',
   'runExecution.editEnvironment': 'Environment',
+  'runExecution.editEnvironmentRef': 'Tracked environment',
+  'runExecution.editEnvironmentRefHint':
+    'Coverage gaps filter runs by this environment, not by the label.',
+  'runExecution.editNoEnvironment': 'None',
   'runExecution.editSave': 'Save',
   'runExecution.editCancel': 'Cancel',
   'runExecution.editNameTooShort': 'The name must have at least 3 characters.',

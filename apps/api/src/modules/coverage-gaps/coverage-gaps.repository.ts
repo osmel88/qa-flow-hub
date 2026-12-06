@@ -20,7 +20,7 @@ export class CoverageGapsRepository extends TenantAwareRepository {
 
   requirements(projectId: string) {
     return this.prisma.requirement.findMany({
-      where: this.scope({ projectId, deletedAt: null }),
+      where: this.scope({ projectId, deletedAt: null, status: { not: 'obsolete' as const } }),
       select: { id: true, key: true, title: true, status: true },
       orderBy: { key: 'asc' },
     });
@@ -206,6 +206,60 @@ export class CoverageGapsRepository extends TenantAwareRepository {
       where: { projectId },
       create: { organizationId: this.organizationId, projectId, ...data, updatedById: userId },
       update: { ...data, updatedById: userId },
+    });
+  }
+
+  /** Non-revoked acceptances of a project, newest first (active and expired). */
+  acceptances(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? this.prisma).coverageGapAcceptance.findMany({
+      where: this.scope({ projectId, revokedAt: null }),
+      orderBy: { acceptedAt: 'desc' },
+    });
+  }
+
+  acceptanceHistory(projectId: string, gapId?: string) {
+    return this.prisma.coverageGapAcceptance.findMany({
+      where: this.scope({ projectId, ...(gapId === undefined ? {} : { gapId }) }),
+      orderBy: { acceptedAt: 'desc' },
+      take: 500,
+    });
+  }
+
+  acceptance(projectId: string, id: string, tx?: PrismaTransaction) {
+    return (tx ?? this.prisma).coverageGapAcceptance.findFirst({
+      where: this.scope({ projectId, id }),
+    });
+  }
+
+  createAcceptance(
+    data: {
+      projectId: string;
+      gapId: string;
+      gapType: string;
+      entityType: string;
+      entityId: string;
+      justification: string;
+      acceptedById: string;
+      expiresAt: Date | null;
+    },
+    tx: PrismaTransaction,
+  ) {
+    return tx.coverageGapAcceptance.create({
+      data: { ...data, organizationId: this.organizationId },
+    });
+  }
+
+  revokeAcceptance(id: string, userId: string, at: Date, tx: PrismaTransaction) {
+    return tx.coverageGapAcceptance.updateMany({
+      where: this.scope({ id, revokedAt: null }),
+      data: { revokedAt: at, revokedById: userId },
+    });
+  }
+
+  users(ids: string[]) {
+    return this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, fullName: true },
     });
   }
 }

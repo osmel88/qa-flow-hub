@@ -92,6 +92,8 @@ export const listCoverageGapsQuerySchema = paginationQuerySchema.extend({
   environmentId: z.string().min(1).optional(),
   /** Status of the entity (requirement, work item or test case status). */
   status: z.string().min(1).max(40).optional(),
+  /** `accepted` = an active (not revoked, not expired) acceptance. */
+  acceptance: z.enum(['accepted', 'unaccepted']).optional(),
 });
 export type ListCoverageGapsQuery = z.infer<typeof listCoverageGapsQuerySchema>;
 
@@ -224,7 +226,7 @@ export interface CoverageGapView {
   entityType: CoverageGapEntityType;
   entity: { id: string; key: string; title: string; status: string };
   project: { id: string; key: string; name: string };
-  risk: { level: GapRiskLevel; score: number } | null;
+  risk: { level: GapRiskLevel; score: number; priority: string } | null;
   reason: { code: CoverageGapReason; values: Record<string, number | string>; message: string };
   evidence: {
     linkedCases: number;
@@ -234,6 +236,8 @@ export interface CoverageGapView {
     lastStatus: string | null;
     cases: Array<{ id: string; key: string; title: string }>;
   };
+  /** Latest non-revoked acceptance of this exact gap id (S7-F11 debt), active or expired. */
+  acceptance: CoverageGapAcceptanceView | null;
   detectedAt: string;
 }
 
@@ -244,7 +248,70 @@ export interface CoverageGapListView {
     total: number;
     byType: Record<CoverageGapType, number>;
     bySeverity: Record<CoverageGapSeverity, number>;
+    /** Gaps with an active acceptance. */
+    accepted: number;
   };
   settings: CoverageGapSettings & { reviewRequired: boolean };
   computedAt: string;
+}
+
+/**
+ * Acceptance of a known gap (S7-F11 debt). It never hides the gap; it records
+ * who accepted it, why and until when. In Release Readiness only
+ * {@link ACCEPTANCE_DEGRADABLE} gaps leave their blocker/warning and are listed
+ * as `coverage_gaps_accepted` warnings; the rest keep blocking.
+ */
+export const COVERAGE_GAP_ACCEPTANCE_STATUSES = ['active', 'expired'] as const;
+export type CoverageGapAcceptanceStatus = (typeof COVERAGE_GAP_ACCEPTANCE_STATUSES)[number];
+export const COVERAGE_GAP_ACCEPTANCE_MAX_DAYS = 365;
+const GAP_ID = /^[a-z_]+:(requirement|work_item|test_case):[A-Za-z0-9_-]+$/;
+
+export const acceptCoverageGapSchema = z
+  .object({
+    gapId: z.string().regex(GAP_ID, 'Use the stable gap id: type:entityType:entityId'),
+    justification: z.string().trim().min(10).max(2000),
+    /** Optional; must be in the future and at most 365 days away. */
+    expiresAt: z.string().datetime({ offset: true }).nullish(),
+  })
+  .strict();
+export type AcceptCoverageGapInput = z.infer<typeof acceptCoverageGapSchema>;
+
+export interface CoverageGapAcceptanceView {
+  id: string;
+  gapId: string;
+  gapType: CoverageGapType;
+  entityType: CoverageGapEntityType;
+  entityId: string;
+  justification: string;
+  acceptedBy: { id: string; name: string } | null;
+  acceptedAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedBy: { id: string; name: string } | null;
+  status: CoverageGapAcceptanceStatus | 'revoked';
+}
+
+/**
+ * Gaps whose readiness blocker/warning an active acceptance may turn into a
+ * `coverage_gaps_accepted` warning. `critical_risk_uncovered` and a failing
+ * coverage of a critical-risk item are not here: they keep blocking (NO-GO)
+ * even when accepted, and the acceptance is shown next to them.
+ */
+export function acceptanceDegrades(type: CoverageGapType, riskLevel: GapRiskLevel | null): boolean {
+  if (type === 'critical_risk_uncovered') return false;
+  if (type === 'coverage_failing' && riskLevel === 'critical') return false;
+  return true;
+}
+
+export function parseGapId(
+  gapId: string,
+): { type: CoverageGapType; entityType: CoverageGapEntityType; entityId: string } | null {
+  if (!GAP_ID.test(gapId)) return null;
+  const [type, entityType, entityId] = gapId.split(':') as [string, string, string];
+  if (!(COVERAGE_GAP_TYPES as readonly string[]).includes(type)) return null;
+  return {
+    type: type as CoverageGapType,
+    entityType: entityType as CoverageGapEntityType,
+    entityId,
+  };
 }

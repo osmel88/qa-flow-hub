@@ -1,5 +1,6 @@
 import { RequirementLinksModule } from '../requirement-links/requirement-links.module';
 import { Module } from '@nestjs/common';
+import { CoverageGapsModule } from '../coverage-gaps/coverage-gaps.module';
 import { FlakyModule } from '../flaky/flaky.module';
 import { RiskModule } from '../risk/risk.module';
 import { ProjectsModule } from '../projects/projects.module';
@@ -25,6 +26,7 @@ import { ReleasesService } from './releases.service';
 /** Releases of a project and the runs that point at them (S3-F4). */
 @Module({
   imports: [
+    CoverageGapsModule,
     ProjectsModule,
     RequirementLinksModule,
     TestPlansModule,

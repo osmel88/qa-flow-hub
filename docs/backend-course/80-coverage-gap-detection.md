@@ -70,3 +70,33 @@ return nothing instead of another tenant's rows.
    incremental projection.
 3. Make Release Readiness reuse `evaluateCoverage()` instead of its own
    requirement coverage rule.
+
+## Debt fix: one source of truth, accepted gaps and stable environments
+
+**Why readiness must not re-derive coverage.** Two implementations of "is this
+requirement covered?" drift: one learns about archived cases or the review
+policy, the other does not, and the release page contradicts the gaps page.
+The fix is structural: `CoverageGapsModule` exports `CoverageGapsService`,
+`ReleasesModule` imports it, and `ReleaseReadinessService` maps each gap to a
+`ReadinessLink` with a `gap` reference. The pure function `coverageReasons()`
+in the shared package turns gaps into blockers and warnings, so the mapping is
+unit-tested without a database. The integration test "feeds Release Readiness
+with exactly the release coverage gaps" compares both lists id by id after
+each change of risk and settings: if anyone adds a rule to only one side, it
+fails.
+
+**Accepting without hiding.** An acceptance is a row, not a flag on a derived
+object: gaps are computed on read, so the acceptance is joined by the stable
+gap id. Rows are revoked, never deleted (`REVOKE DELETE` for the app role) and
+a partial unique index (`WHERE "revokedAt" IS NULL`) allows one active
+acceptance per gap. Expiry is evaluated on read, so nothing needs a scheduler.
+The policy that decides whether an acceptance may turn a blocker into a
+warning (`acceptanceDegrades()`) lives in the shared package, next to the
+readiness rules, so the API and the Web agree.
+
+**From names to ids with a safe backfill.** Adding `environmentId` is easy;
+filling it for old rows is where data gets corrupted. The migration only links
+a run when its text matches exactly one live environment of the same project,
+and the composite foreign key `(environmentId, projectId)` makes a cross-project
+link impossible in the database. Ambiguous rows keep their text and are
+documented as debt instead of being guessed.

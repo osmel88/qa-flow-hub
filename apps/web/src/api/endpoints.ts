@@ -232,6 +232,8 @@ import type {
   ImportLimitsView,
   MembershipView,
   ListRiskQuery,
+  AcceptCoverageGapInput,
+  CoverageGapAcceptanceView,
   CoverageGapListView,
   CoverageGapSettingsInput,
   CoverageGapSettingsView,
@@ -1207,4 +1209,14 @@ export const coverageGapsApi = {
       method: 'PUT',
       body,
     }),
+  accept: (projectId: string, body: AcceptCoverageGapInput) =>
+    apiFetch<CoverageGapAcceptanceView>(`/projects/${projectId}/coverage-gaps/acceptances`, {
+      method: 'POST',
+      body,
+    }),
+  revoke: (projectId: string, acceptanceId: string) =>
+    apiFetch<CoverageGapAcceptanceView>(
+      `/projects/${projectId}/coverage-gaps/acceptances/${acceptanceId}`,
+      { method: 'DELETE' },
+    ),
 };

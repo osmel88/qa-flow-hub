@@ -95,7 +95,8 @@ docker compose up -d --build  # web on :8080, API on :3000, OpenAPI on :3000/doc
   [deployment](docs/deployment.md), [commercial roadmap](docs/commercial-roadmap.md),
   [integrations roadmap](docs/integrations-roadmap.md),
   [stage 2 roadmap](docs/stage-2-roadmap.md),
-  [stage 7 roadmap](docs/stage-7-roadmap.md) and
+  [stage 7 roadmap](docs/stage-7-roadmap.md),
+  [stage 8 roadmap](docs/stage-8-roadmap.md) and
   [technical debt](docs/technical-debt.md).
 - [`docs/backend-course/`](docs/backend-course/) — an 81-chapter guided tour of
   this backend, written against the real code in this repository. Start at

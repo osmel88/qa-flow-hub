@@ -1,0 +1,598 @@
+# Stage 8 roadmap — Analytics, Performance & Operations
+
+Stage 7 delivered the QA management layer, but almost every QA answer
+(coverage gaps, risk, flaky status, QA metrics, release readiness) is
+recomputed on every read, has no memory of the past, and uses thresholds that
+are global constants. Stage 8 makes those answers cheap, historical,
+configurable, visible across projects and actionable, and gives the platform
+the operational tooling to prove it.
+
+**Status:** proposed, awaiting approval. No phase has started.
+
+## Rules for the whole stage
+
+- One feature per phase: phase → validation (lint, typecheck, build, unit,
+  integration, E2E, `db:migrations:check`) → commit and push to
+  `devin/stage-2-commercial` → report with debt → **stop** → explicit approval.
+- No new business rules inside projections: every projection is produced by the
+  same pure functions that answer on read today (`evaluateCoverage()`,
+  `computeRisk()`, the flaky classifier, `decideReadiness()`). A projection may
+  be stale for a bounded time, never different.
+- No Redis, queues or microservices. Background work runs in the API process
+  with the pattern of `NotificationOutboxWorker` (interval, batch,
+  `FOR UPDATE SKIP LOCKED`, safe with several instances).
+- Every new table has `organizationId`, `projectId` where it applies, RLS for
+  `qaflow_app`, and the app role loses `DELETE` (and `UPDATE` on append-only
+  tables).
+- Every new environment variable has a default that keeps today's behaviour,
+  so no deployment configuration has to change. Railway, ports, start
+  commands, `/health` and `/health/ready` are not touched.
+- A project without a settings row keeps today's behaviour.
+- EN/ES for every screen; API messages stay English with codes the Web
+  translates.
+
+## Phase order
+
+| Phase | Name                          | Depends on   | Main Stage 7 debt removed                                    |
+| ----- | ----------------------------- | ------------ | ------------------------------------------------------------ |
+| S8-F1 | Incremental Projections       | —            | computed on every read (67, 70, 73, 75); QA metrics env (70) |
+| S8-F2 | Historical Snapshots & Trends | S8-F1        | no readiness/gap history (72, 75); risk history on read (73) |
+| S8-F3 | Project Quality Configuration | —            | global thresholds and rules (67, 70, 72)                     |
+| S8-F4 | Organization Analytics        | S8-F1, S8-F2 | — (new portfolio capability)                                 |
+| S8-F5 | Operational Notifications     | S8-F1, S8-F3 | no gap alerts, expiry or review reminders (74, 75)           |
+| S8-F6 | Performance & Operations      | S8-F1…F5     | unmeasured scale, unverified restore (67, 70, 72)            |
+
+S8-F3 has no technical dependency and could move before S8-F2 if preferred;
+it is placed third so F2 snapshots can record the settings in force once F3
+exists (F2 records `settingsVersion: null` until then).
+
+---
+
+## S8-F1 — Incremental Projections
+
+### Goal
+
+Serve coverage gaps, current risk and flaky status from stored projections that
+are refreshed when their inputs change, instead of loading the whole project on
+every read, without changing a single result.
+
+### Scope
+
+- Projections for three derived views, per project:
+  - **coverage gaps** (the current gap list with reason, evidence and risk);
+  - **current risk** per requirement, work item and test case;
+  - **flaky status** per test case.
+- A **dirty-marking** step in the same transaction as every write that can
+  change an input: results, run case edits, test case versions and archive,
+  traceability and work item links, review decisions and policy, risk
+  assessments and settings, coverage gap settings and acceptances, flaky marks.
+- A **projection worker** that rebuilds dirty projects (or, where cheap, dirty
+  entities) with the existing pure functions.
+- **Read path:** a fresh projection answers directly; a project with pending
+  dirty marks older than the freshness budget is recomputed on read (today's
+  path) and the projection is written, so a reader never sees a result older
+  than the budget.
+- QA metrics, Release Readiness and the risk/flaky pages read the projections
+  through the existing services; their contracts do not change except for an
+  added `computedAt`.
+- QA metrics environment filter switched from the free-text name to
+  `test_runs.environmentId` (with the cycle environment), as coverage gaps
+  already do.
+
+Out of scope: QA metrics daily aggregates (S8-F2), org-level rollups (S8-F4).
+
+### Model / API
+
+- `projection_dirty_marks` (`organizationId`, `projectId`, `kind`
+  `coverage_gaps | risk | flaky`, optional `entityType`/`entityId`, `markedAt`).
+- `coverage_gap_projections` (one row per current gap: `gapId`, type, severity,
+  entity, reason JSON, evidence JSON, risk level, `computedAt`).
+- `risk_projections` (entity, score, level, factors JSON, `computedAt`).
+- `flaky_projections` (test case, status, metrics JSON, `computedAt`).
+- `projection_states` (project, kind, `computedAt`, `inputsVersion`, last
+  duration, last error).
+- Env: `PROJECTIONS_ENABLED` (default `false` → reads stay on today's path),
+  `PROJECTIONS_WORKER_INTERVAL_MS`, `PROJECTIONS_FRESHNESS_MS`,
+  `PROJECTIONS_BATCH`.
+- API: unchanged routes; responses gain `computedAt` and `source:
+'projection' | 'live'`. New read-only
+  `GET /projects/:projectId/projections/status` for operators.
+
+### Data and migrations
+
+One migration with the five tables, RLS and grants. No backfill: projections are
+built lazily on first read or by the worker; `PROJECTIONS_ENABLED=false` keeps
+them unused. Rows are replaced per project and kind inside one transaction.
+
+### Permissions
+
+Reads keep the permission of the view they serve (`analytics.read`,
+`testruns.read`, etc.). Projection status: `analytics.read`. No write API; the
+worker runs with the tenant context of each project.
+
+### Multi-tenant / RLS
+
+Every table is RLS-scoped by `organizationId`; the worker sets
+`app.current_organization` per project before touching rows, exactly like the
+outbox worker. A dirty mark of one tenant can never trigger work under another.
+
+### Integration with existing capabilities
+
+Reuses `CoverageGapsService.compute()`, `RiskService`, `FlakyService` and their
+shared functions; Release Readiness keeps consuming
+`CoverageGapsService.forRelease()`, which filters the projection by release
+scope. Domain events (`DomainEventsPublisher`) are not used for marking because
+marks must commit atomically with the write.
+
+### Risks
+
+- A missed dirty mark silently serves stale data → parity tests per write path
+  and the freshness budget fallback.
+- Write amplification on bulk imports → marks are per project and kind and
+  coalesce.
+- Concurrent workers on several instances → `SKIP LOCKED` on marks and a
+  per-project advisory lock while rebuilding.
+- Time-based inputs (recent-execution window, recent-change window, acceptance
+  expiry) change without a write → the worker refreshes each projection at
+  least daily and on read when `computedAt` crosses a window boundary.
+
+### Acceptance criteria
+
+- With projections on and off, every coverage gap, risk, flaky, QA metrics and
+  readiness response is identical for the whole integration suite fixtures.
+- Each listed write marks the right project and kind.
+- A reader never gets a result older than `PROJECTIONS_FRESHNESS_MS`.
+- QA metrics filters runs by `environmentId`.
+- `PROJECTIONS_ENABLED=false` (default) is byte-for-byte today's behaviour.
+
+### Tests
+
+- Unit: dirty-mark coalescing, freshness decision, worker batching.
+- Integration: parity suite (live vs projection) for every gap type, risk
+  level and flaky status; one test per write path; expiry/window boundary;
+  RLS and tenant isolation of the five tables; two concurrent workers.
+- E2E: the existing gap, risk, flaky, QA metrics and readiness flows pass with
+  `PROJECTIONS_ENABLED=true`.
+
+### Stage 7 debt removed
+
+67 (flaky computed on every read), 70 (QA metrics cost and environment filter
+by name), 73 (current risk computed on every read), 75 (gaps computed on every
+read; legacy runs without `environmentId` stay documented).
+
+---
+
+## S8-F2 — Historical Snapshots & Trends
+
+### Goal
+
+Answer "what did we know then?": the readiness decision at the moment a release
+shipped, how coverage gaps and project quality evolved, and a risk history that
+does not depend on someone reading the page.
+
+### Scope
+
+- **Readiness snapshots:** captured automatically when a release moves to
+  `released`, and on demand ("Capture snapshot") for open releases. Stored with
+  the full view, decision, thresholds and settings in force.
+- **Gap events and trend:** the projection worker diffs the previous and new gap
+  set and records `opened`, `closed`, `escalated`, `accepted`, `expired`
+  events; a daily per-project count by type and severity feeds the trend.
+- **Project quality trend:** one daily point per project (pass rate, coverage,
+  open defects by severity, flaky count, high/critical uncovered, gaps by
+  severity).
+- **Risk history** written by the worker on change (replaces "written on read").
+- Web: snapshot list and view on Release Detail (printable), gap trend and
+  history on Coverage Gaps, quality trend on QA Metrics.
+
+### Model / API
+
+- `release_readiness_snapshots` (append-only: release, trigger
+  `released | manual`, decision, view JSON, `capturedById`, `capturedAt`).
+- `coverage_gap_events` (append-only: `gapId`, event, from/to severity,
+  `occurredAt`).
+- `project_quality_snapshots` (append-only, unique per project and day).
+- API:
+  - `GET /releases/:id/readiness/snapshots`, `GET …/snapshots/:snapshotId`,
+    `POST …/snapshots` (manual capture);
+  - `GET /projects/:projectId/coverage-gaps/trend?from&to&granularity`,
+    `GET …/coverage-gaps/:gapId/history`;
+  - `GET /projects/:projectId/quality-trend?from&to`.
+
+### Data and migrations
+
+One migration with three append-only tables (`REVOKE UPDATE, DELETE` for the
+app role). No backfill of the past: trends start at deployment; released
+releases before S8-F2 show "no snapshot" explicitly. Retention: kept
+indefinitely (daily rows are small); a retention setting is debt.
+
+### Permissions
+
+Read: `analytics.read`. Manual readiness capture: `releases.manage`. The
+automatic capture runs inside the release transition, which already requires
+`releases.manage`.
+
+### Multi-tenant / RLS
+
+RLS by `organizationId`; snapshots store `projectId` and are loaded through the
+release or project, so foreign or hidden resources answer 404.
+
+### Integration with existing capabilities
+
+Reads projections (S8-F1) and the existing readiness, QA metrics and risk
+services. The release `release` transition (S3-F4/S6) gains the capture step in
+its transaction; a failing capture fails the transition (no silent release
+without evidence). Existing `risk_snapshots` stay the risk history table.
+
+### Risks
+
+- Snapshot JSON shape drift across versions → a `schemaVersion` field and a
+  tolerant reader.
+- Daily jobs missing a day (instance down) → the worker fills the missing day on
+  the next run, marked `backfilled`.
+- Large view JSON → bounded item lists (top N per reason, counts are exact).
+
+### Acceptance criteria
+
+- Releasing a release stores exactly the readiness view a reader saw at that
+  moment; later data changes do not alter it.
+- Gap events reconstruct the gap count of any past day.
+- Risk history points appear without anybody opening the risk page.
+- Every snapshot is immutable for the app role.
+
+### Tests
+
+- Unit: gap diff → events, trend bucketing, tolerant snapshot reader.
+- Integration: capture on release and on demand, immutability, permissions,
+  tenant isolation, gap events across open/close/escalate/accept/expire,
+  missing-day fill, risk history without reads.
+- Web: EN/ES snapshot view and trends.
+- E2E: release a release, open its snapshot, see the gap trend.
+
+### Stage 7 debt removed
+
+72 (no readiness history), 73 (risk snapshots written on read), 75 (no gap
+history or trend).
+
+---
+
+## S8-F3 — Project Quality Configuration
+
+### Goal
+
+Replace the remaining global QA constants with documented, audited per-project
+settings, and give the project one place to see every quality setting.
+
+### Scope
+
+- Per-project settings for:
+  - readiness: minimum verdicts, maximum failed rate, environment used to
+    evaluate quality gates;
+  - flaky detection: window size, minimum results, flip threshold;
+  - QA metrics: minimum verdicts for rates, minimum executed cases for defect
+    density.
+- **Required plans and cycles for readiness:** a `readinessRequired` flag on
+  plans and cycles; only required ones block, the rest warn (today every open
+  cycle blocks — the default keeps that).
+- A **Quality configuration** page that groups the new settings with links to
+  the existing risk, review policy and coverage gap settings (those tables stay
+  where they are).
+- Readiness and snapshots (S8-F2) record the settings version used.
+
+### Model / API
+
+- `project_quality_settings` (one row per project, `version`, audited).
+- `test_plans.readinessRequired` and `test_cycles.readinessRequired`
+  (default: plans `false`, cycles `true` = today's behaviour).
+- `GET/PUT /projects/:projectId/quality-settings`; plan/cycle edit accepts
+  `readinessRequired`.
+
+### Data and migrations
+
+One migration: the settings table and two boolean columns with defaults that
+reproduce current behaviour. Defaults equal today's constants
+(`READINESS_MIN_VERDICTS = 5`, `READINESS_MAX_FAILED_RATE = 10`, current flaky
+and QA metrics constants).
+
+### Permissions
+
+Read: `analytics.read`. Change: `risk.manage` (same owner as coverage gap
+settings), audited with before/after. `readinessRequired` follows the plan or
+cycle edit permission (`testruns.create`).
+
+### Multi-tenant / RLS
+
+RLS by `organizationId`; the app role cannot delete rows; foreign or hidden
+project → 404, project-level revoke → 403.
+
+### Integration with existing capabilities
+
+`decideReadiness()`, the flaky classifier and QA metrics receive settings as
+parameters instead of constants (pure functions stay pure). A settings change
+marks projections dirty (S8-F1).
+
+### Risks
+
+- Settings that make every release GO (e.g. 100 % failed rate allowed) →
+  validated ranges and a visible "customized" badge on readiness.
+- Changing settings rewrites how the past looks → snapshots keep the settings
+  version they used; live views say which version applies.
+
+### Acceptance criteria
+
+- Without a settings row, every existing readiness, flaky and QA metrics test
+  passes unchanged.
+- Each setting changes the corresponding decision as documented.
+- Only required cycles block; optional ones warn.
+
+### Tests
+
+- Shared: each rule with custom settings, validation ranges.
+- Integration: defaults compatibility, change + audit, permissions, tenant
+  isolation, required/optional plans and cycles, gate environment.
+- Web/E2E: configuration page EN/ES, read-only without permission.
+
+### Stage 7 debt removed
+
+67 (flaky rules are global constants), 70 (fixed QA metrics thresholds), 72
+(global readiness thresholds, no required plans/cycles, gates on the default
+environment only).
+
+---
+
+## S8-F4 — Organization Analytics
+
+### Goal
+
+A portfolio view of QA health across the projects a person may analyse, built
+on projections and snapshots so it stays fast with many projects.
+
+### Scope
+
+- Extend `GET /dashboard/organization` (today: execution, coverage, defects,
+  trends, activity) with per-project:
+  - readiness of open releases (live decision and latest snapshot);
+  - coverage gaps by severity, accepted gaps, critical blockers;
+  - risk distribution (high/critical counts);
+  - flaky count;
+  - quality trend sparkline (S8-F2).
+- Release calendar across projects (open releases with target date and
+  readiness).
+- Drill-down links to each project page with filters preserved.
+- CSV export of the portfolio table.
+
+### Model / API
+
+- No new tables; rollups read the S8-F1 projections and S8-F2 daily snapshots.
+- `GET /dashboard/organization` (extended, backward compatible),
+  `GET /dashboard/organization/releases`,
+  `GET /dashboard/organization/export.csv`.
+
+### Data and migrations
+
+None expected. If rollups prove slow, an index migration only.
+
+### Permissions
+
+Rows only for projects where the caller has `analytics.read`
+(`ProjectAccessService.projectsAllowing()`, as today). Organization totals are
+computed only over those rows. Export: `data.export` plus `analytics.read`.
+
+### Multi-tenant / RLS
+
+All reads under the caller's organization context; no cross-organization
+aggregation exists. A hidden project contributes nothing, not even to totals.
+
+### Integration with existing capabilities
+
+Reuses the existing organization dashboard, projections, snapshots and the
+export streaming and CSV-injection escaping from S3-F1.
+
+### Risks
+
+- Leaking a hidden project through totals or the release calendar → tests with
+  a member who sees a subset.
+- Cost with many projects → reads only projections and snapshots, never the
+  live path; a project without a projection shows "not computed yet".
+
+### Acceptance criteria
+
+- A member sees only allowed projects, and totals match the visible rows.
+- The page answers within the S8-F6 budget for 50 projects.
+- Export matches the table and escapes formulas.
+
+### Tests
+
+- Integration: visibility subsets, totals, tenant isolation, export
+  permission and escaping, projection missing.
+- Web: EN/ES portfolio and calendar.
+- E2E: two projects, one hidden for a member.
+
+### Stage 7 debt removed
+
+None directly; it is the consumer that makes S8-F1/F2 visible at portfolio
+level.
+
+---
+
+## S8-F5 — Operational Notifications
+
+### Goal
+
+Tell the right people when QA quality degrades or a commitment is about to
+lapse, using the existing notification ledger, outbox and preferences.
+
+### Scope
+
+New notification types:
+
+| Type                               | When                                                 | Recipients                                          |
+| ---------------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
+| `coverage_gap_critical_opened`     | a blocker gap appears for an open release's scope    | project members with `risk.manage`                  |
+| `coverage_gap_acceptance_expiring` | an active acceptance expires within N days           | the accepting user (and `risk.manage` if they left) |
+| `release_readiness_degraded`       | an open release's decision worsens (e.g. GO → NO-GO) | release owner and members with `releases.manage`    |
+| `test_case_review_stale`           | a review stays open more than N days                 | pending reviewers and the submitter                 |
+
+- One new optional category `quality_alerts` (on by default, user can turn it
+  off); review reminders use the existing `test_case_reviews` category.
+- N comes from project quality settings (S8-F3), with defaults.
+- Deduplication: one notification per (type, subject, occurrence), e.g. per gap
+  opening, not per worker run.
+- Triggered by S8-F1 gap events and S8-F2 readiness changes, plus a daily scan
+  for expiries and stale reviews.
+
+### Model / API
+
+- New `NOTIFICATION_TYPES` and the category in `@qa-flow-hub/shared`,
+  templates EN/ES, a `dedupeKey` unique per organization on the ledger.
+- Settings fields: `acceptanceExpiryNoticeDays`, `reviewStaleDays`.
+- No new route; preferences use the existing profile endpoint.
+
+### Data and migrations
+
+One migration: `dedupeKey` column and partial unique index on the existing
+ledger; new enum values if the ledger uses an enum. No backfill (no
+notifications for situations that existed before deployment, documented).
+
+### Permissions
+
+Recipients are resolved with the same project permission checks as the
+screens; a user who lost access stops receiving alerts.
+
+### Multi-tenant / RLS
+
+Ledger rows are already RLS-scoped; recipients are resolved inside the
+project's organization only.
+
+### Integration with existing capabilities
+
+Reuses ledger, outbox worker, preferences, templates and the mock email
+provider; no parallel system. Same rule as today: the actor is never notified
+of their own action, and a disabled category records `skipped`
+(`category_disabled`).
+
+### Risks
+
+- Alert fatigue → deduplication, daily scan instead of per-write, and an
+  optional category.
+- Flapping gaps (open/close/open) → one alert per opening within a cool-down
+  window.
+
+### Acceptance criteria
+
+- Each type is sent once per occurrence to the documented recipients only.
+- Disabled preference → `skipped`; no access → no notification.
+- Expiry and stale-review notices respect N from the project settings.
+
+### Tests
+
+- Unit: dedupe keys, recipient resolution, cool-down.
+- Integration: each type, preferences, access loss, tenant isolation, daily
+  scan idempotency, no actor self-notification.
+- Web: preference toggle EN/ES.
+- E2E: a critical gap opening produces a ledger entry visible to the operator.
+
+### Stage 7 debt removed
+
+74 (no reminders for open reviews), 75 (no notification when a gap appears,
+no expiry reminders).
+
+---
+
+## S8-F6 — Performance & Operations
+
+### Goal
+
+Prove the platform at realistic size and make it operable: measured budgets,
+visible background work, and a restore that is tested, not assumed.
+
+### Scope
+
+- **Performance dataset:** a local-only seed (`npm run perf:seed`) creating a
+  project with 5 000 test cases, 1 000 requirements, 500 work items and 50 000
+  results, plus 50 small projects for portfolio reads.
+- **Benchmark script** measuring p50/p95 of the heavy endpoints (coverage gaps,
+  risk ranking, flaky, QA metrics, readiness, organization dashboard) with and
+  without projections; budgets documented and checked in a CI job that runs on
+  demand.
+- **Query review:** `EXPLAIN ANALYZE` of the heavy queries, missing indexes
+  added by migration.
+- **Observability:** extend the existing Prometheus exposition (`GET /metrics`,
+  behind `METRICS_ENABLED` and `METRICS_TOKEN`) with projection lag, worker run
+  duration and errors, dirty-mark backlog and outbox backlog.
+- **Backup and restore drill:** a script that restores the latest
+  `scripts/db-backup.sh` dump into a scratch database, runs
+  `db:migrations:check` and a row-count/RLS smoke test, and reports the
+  measured RTO; runbook updated in `docs/deployment.md`.
+- Operations runbook: worker stuck, projection drift, backlog growth.
+
+### Model / API
+
+No product API. New metrics on `/metrics`; scripts under `scripts/`.
+`/health` and `/health/ready` stay as they are.
+
+### Data and migrations
+
+Index-only migrations if the query review justifies them; none otherwise.
+
+### Permissions
+
+`/metrics` keeps its token guard. Scripts run with operator credentials
+locally, never in the app.
+
+### Multi-tenant / RLS
+
+The perf seed creates its own organizations; metrics carry no tenant
+identifiers (no `organizationId` label) to avoid leaking tenant data and label
+explosion.
+
+### Integration with existing capabilities
+
+Builds on `HttpMetrics`, the outbox worker, S8-F1 workers,
+`scripts/db-backup.sh` and the deployment runbook.
+
+### Risks
+
+- Benchmarks noisy on shared CI → budgets checked on demand, with a tolerance,
+  not on every push.
+- A heavy seed slowing local work → separate database name, opt-in script.
+
+### Acceptance criteria
+
+- Documented p95 budgets met on the perf dataset with projections enabled
+  (target: heavy project endpoints ≤ 500 ms, organization dashboard ≤ 800 ms;
+  to be confirmed by the first measurement).
+- Metrics show projection lag and backlogs.
+- The restore drill passes and records its RTO.
+
+### Tests
+
+- Unit: new metric collectors, drill report parsing.
+- Integration: `/metrics` output with the new series, token guard.
+- Script smoke test in CI (small dataset).
+
+### Stage 7 debt removed
+
+The scale and verification side of 67, 70 and 72 (query volume with many plans
+and cycles), with measured evidence instead of assumptions.
+
+---
+
+## Stage 7 debt that stays outside Stage 8
+
+Candidates for **Stage 9 — Defects & Releases** or later:
+
+- Plans and cycles without a direct requirement link; runs not generated from
+  plans or cycles; run environment not validated against the cycle (62, 63,
+  73, 75).
+- Review workflow limits: self-approval exception, threaded/editable comments,
+  bulk submit/approve, exports/imports of review state, uncontrolled
+  standalone runs, required reviewers (74).
+- Coverage gap acceptance lost on type change, no admin override for critical
+  uncovered gaps (75).
+- Partial pre-S7-F4 versions, step-position diff (65); parameter interpolation
+  and dataset-aware ingestion (64); exploratory attachments and editable
+  findings (66); flaky mark locking and retries in one run (67).
+- Risk relevance of version changes, weighting of development artifacts, bulk
+  risk editing (73).
+- API messages in English (69, 75).

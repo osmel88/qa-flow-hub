@@ -1368,14 +1368,16 @@ caller's own tenant, never of another one.
 
 - **No run is generated from a plan**: runs are created separately and
   attached; a "create run from plan" action would save a step.
-- **Environments of a plan are not matched to runs**: a run's environment is
-  still free text.
+- **Environments of a plan are not matched to runs**: a run can reference an
+  environment (`environmentId`, since the S7-F11 debt fix) but nothing checks
+  it against the plan.
 - **Owner changes are not notified**.
 
 ## 63. Test cycles: what S7-F2 leaves (S7-F2)
 
 - **A run's environment is not checked against the cycle environment**
-  (still free text on runs).
+  (runs carry an optional `environmentId` since the S7-F11 debt fix, but it is
+  not validated against the cycle).
 - **No "create run from cycle" action**.
 - **An environment referenced by a cycle cannot be deleted** (foreign key);
   it can still be archived.
@@ -1480,10 +1482,11 @@ The S7-F7 dashboard computes everything on read. Known limits:
   (at most 20 of each, one transaction per row), and flaky counts and flaky
   evolution classify every executed case in memory. Fine for hundreds of cases
   and runs; tens of thousands need a materialized projection.
-- **Environment filter on runs.** `test_runs.environment` is free text, so a
-  run matches an environment by a case-insensitive name comparison (or through
-  a cycle in that environment). A run whose text differs from the environment
-  name is missed.
+- **Environment filter on runs.** The dashboard still matches a run by a
+  case-insensitive comparison of `test_runs.environment` with the environment
+  name (or through a cycle in that environment). Runs have a stable
+  `environmentId` since the S7-F11 debt fix, which coverage gaps already use;
+  the dashboard has not been switched to it yet.
 - **Flaky scope.** Flaky counts follow the S7-F6 window per case and ignore the
   period and the run filters; flaky evolution uses the detected status only
   (manual marks are not replayed in time).
@@ -1542,6 +1545,8 @@ The S7-F7 dashboard computes everything on read. Known limits:
 
 ## 72. Release readiness report: what the first version leaves
 
+- **Coverage comes from coverage gaps** since the S7-F11 debt fix (entry 75);
+  the original requirement rules described in S7-F8 were replaced.
 - **Thresholds are global constants** (`READINESS_MIN_VERDICTS = 5`,
   `READINESS_MAX_FAILED_RATE = 10`). Per-project or per-release thresholds
   would need a setting and a migration.

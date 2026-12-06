@@ -367,6 +367,18 @@ route permission of the current request (`analytics.read`), so a member with
 `analytics.read` but without `testruns.read` still sees the aggregates (never
 the individual cases or results).
 
+## Release readiness (S7-F8)
+
+| Action                                                                 | Permission       |
+| ---------------------------------------------------------------------- | ---------------- |
+| View the readiness report of a release (`GET /releases/:id/readiness`) | `analytics.read` |
+| Printable report (`/print/releases/:id/readiness`, same API call)      | `analytics.read` |
+
+The project is resolved from the release. Readiness reads coverage through
+the coverage gap service (S7-F11 debt fix) and review state through the
+review policy, so it needs no extra permission; a release of another
+organization or a hidden project answers 404, a project-level revoke 403.
+
 ## Risk-based testing (S7-F9)
 
 | Action                                                                    | Permission         |
@@ -422,3 +434,16 @@ The self-approval policy has a single value, `forbidden`; no role bypasses it.
 With `reviewRequired`, plan, cycle and plan-run actions keep their own
 permissions and additionally refuse unapproved cases (409
 `TEST_CASE_NOT_APPROVED`).
+
+## Per-project QA configuration (Stage 7)
+
+| Setting                                                  | Read               | Change               | Audited                |
+| -------------------------------------------------------- | ------------------ | -------------------- | ---------------------- |
+| Risk configuration (`/risk/settings`)                    | `analytics.read`   | `risk.manage`        | yes, before and after  |
+| Review policy (`/test-case-review-settings`)             | `test_design.read` | `test_design.manage` | yes, before and after  |
+| Coverage gap settings (`…/coverage-gaps/settings`)       | `analytics.read`   | `risk.manage`        | yes, before and after  |
+| Coverage gap acceptances (`…/coverage-gaps/acceptances`) | `analytics.read`   | `risk.manage`        | yes, create and revoke |
+
+A project without a settings row uses the documented defaults, which keep the
+behaviour from before each setting existed. The app role cannot delete
+settings or acceptance rows.

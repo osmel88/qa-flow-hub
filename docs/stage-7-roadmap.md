@@ -3,7 +3,27 @@
 Stage 7 builds the QA planning layer above suites and runs. Everything stays
 local; no external provider is involved.
 
+**Status: functionally closed.** S7-F1 to S7-F11 are completed; S7-F12 was not
+started. The [final summary](#stage-7-final-summary) lists the delivered
+capabilities and the [consolidated debt](#stage-7-consolidated-technical-debt).
+
+| Phase  | Capability                  | Status    | Commits                       |
+| ------ | --------------------------- | --------- | ----------------------------- |
+| S7-F1  | Test Plans                  | Completed | `f58f15a`                     |
+| S7-F2  | Test Cycles                 | Completed | `cadeb37`                     |
+| S7-F3  | Parameterized Testing       | Completed | `692a3c4`                     |
+| S7-F4  | Test Case Versioning        | Completed | `9bde637`                     |
+| S7-F5  | Exploratory Testing         | Completed | `cf47418`                     |
+| S7-F6  | Flaky Test Detection        | Completed | `51dcdef`                     |
+| S7-F7  | QA Metrics Dashboard        | Completed | `3adba94`                     |
+| S7-F8  | Release Readiness Report    | Completed | `0de2de3`                     |
+| S7-F9  | Risk-Based Testing          | Completed | `7476afd`, debt fix `61f6db7` |
+| S7-F10 | Test Case Review & Approval | Completed | `59b904e`, debt fix `3b87f5c` |
+| S7-F11 | Coverage Gap Detection      | Completed | `ce3a7b7`, debt fix `c79729f` |
+
 ## S7-F1 — Test Plans
+
+**Status:** completed.
 
 - 1 migration: `test_plans` (project, name unique per project ignoring
   case, description, status, owner, optional release, start/end dates,
@@ -42,6 +62,8 @@ local; no external provider is involved.
 
 ## S7-F2 — Test Cycles
 
+**Status:** completed.
+
 - 1 migration: `test_cycles` (plan, name unique per plan ignoring case,
   description, status, owner, optional environment and release, dates,
   `frozenAt`, `planScopeVersion`, lifecycle timestamps, `version`),
@@ -72,6 +94,8 @@ local; no external provider is involved.
   `test-cycles.e2e.spec.ts`.
 
 ## S7-F3 — Parameterized Testing
+
+**Status:** completed.
 
 - 1 migration: `test_cases.parameters` and `test_cases.dataset` (JSONB,
   versioned with the case) and, on `test_run_cases`, `iterationKey`,
@@ -104,6 +128,8 @@ local; no external provider is involved.
 
 ## S7-F4 — Test Case Versioning
 
+**Status:** completed.
+
 - 1 migration: `test_case_versions` (append-only for the app, RLS, composite
   `projectId` foreign key) holds an immutable copy of title, description,
   preconditions, expected result, type, priority, steps, parameters and
@@ -135,6 +161,8 @@ local; no external provider is involved.
 
 ## S7-F5 — Exploratory Testing
 
+**Status:** completed.
+
 - 1 migration: `exploratory_sessions` (title, charter, owner, status,
   optional environment, release, test plan and test cycle, timebox, notes,
   risks, link/attachment metadata, start/pause/end and active duration,
@@ -164,6 +192,8 @@ local; no external provider is involved.
   metrics).
 
 ## S7-F6 — Flaky Test Detection
+
+**Status:** completed.
 
 - 1 migration `20270425100000_flaky_test_detection`: `test_case_flaky_marks`
   (append-only manual marks: `flaky`, `not_flaky`, `cleared`, with reason,
@@ -265,6 +295,8 @@ lastExecutedAt|key`, `order`), detail with rules, history (result, run,
 
 ## S7-F7 — QA Metrics Dashboard
 
+**Status:** completed.
+
 A per-project page that consolidates the QA data that already exists. Nothing
 is stored: every number is computed on read from the same tables (and, where
 one exists, the same function) that feed the plan, cycle, run, defect,
@@ -330,6 +362,8 @@ runs inside a tenant transaction, so RLS applies under `qaflow_app`.
 
 ## S7-F8 — Release Readiness Report
 
+**Status:** completed.
+
 **Goal:** one release-scoped answer to "can we ship?", derived on every read
 from the QA evidence that already exists, with the reason behind it. Nothing
 is stored: the report is recomputed from quality gates, release execution,
@@ -350,22 +384,22 @@ The response (`ReleaseReadinessView` in `packages/shared`) carries:
 `metrics` (quality gates, execution, plans, cycles, defects, requirements,
 flaky, exploratory), `thresholds` and `computedAt`. Each reason has a stable
 `code`, the `source` it comes from (`quality_gates`, `execution`, `defects`,
-`test_cycles`, `test_plans`, `requirements`, `flaky`, `exploratory`), a
+`test_cycles`, `test_plans`, `coverage`, `review`, `flaky`, `exploratory`), a
 `severity` (`blocker`, `warning`, `info`), a `count`, an English `message`
 (for example `2 blocker/critical defects remain open.`) and the linked
 `items` (id + label) that caused it. The Web translates by `code`.
 
 ### Sources reused
 
-| Evidence       | Source of truth                                                                |
-| -------------- | ------------------------------------------------------------------------------ |
-| Quality gates  | `QualityGatesService.evaluate(releaseId)` (default environment)                |
-| Execution      | `ReleasesService.summary()` → `executionKpis()`, `sampledRates()`              |
-| Plans / cycles | plans/cycles with `releaseId`, `TestPlansService/TestCyclesService.progress()` |
-| Defects        | non-deleted defects raised from runs of the release                            |
-| Requirements   | `ReleasesService.traceability()` rows                                          |
-| Flaky tests    | `FlakyService.views()` (S7-F6 rules + manual marks) for release cases          |
-| Exploratory    | sessions with `releaseId` and their findings                                   |
+| Evidence       | Source of truth                                                                  |
+| -------------- | -------------------------------------------------------------------------------- |
+| Quality gates  | `QualityGatesService.evaluate(releaseId)` (default environment)                  |
+| Execution      | `ReleasesService.summary()` → `executionKpis()`, `sampledRates()`                |
+| Plans / cycles | plans/cycles with `releaseId`, `TestPlansService/TestCyclesService.progress()`   |
+| Defects        | non-deleted defects raised from runs of the release                              |
+| Coverage       | `CoverageGapsService.forRelease()` (since the S7-F11 debt fix; was traceability) |
+| Flaky tests    | `FlakyService.views()` (S7-F6 rules + manual marks) for release cases            |
+| Exploratory    | sessions with `releaseId` and their findings                                     |
 
 ### Decision rules (`decideReadiness()`, deterministic)
 
@@ -385,8 +419,10 @@ Thresholds: `READINESS_MIN_VERDICTS = 5` (= `QA_METRICS_MIN_VERDICTS`) and
 `required_gate_pending`, `optional_gate_failed`, `high_defects_open` (open
 `major`), `defects_reopened`, `tests_failed` (failed rate ≤ 10%),
 `tests_blocked`, `executions_pending` (untested run cases),
-`requirements_uncovered` (no linked case), `requirements_not_executed` (all
-linked cases untested), `requirements_failing` (a linked case failed),
+the coverage gaps of the release (`requirement_uncovered`,
+`work_item_uncovered`, `covered_not_executed`, `coverage_failing`,
+`high_risk_*`, accepted gaps as `coverage_gaps_accepted`; see the S7-F11 debt
+fix, which replaced the original `requirements_*` codes),
 `flaky_tests` (effective status `flaky`, `suspect` or `failing`; a dismissed
 mark removes the case), `plan_incomplete` (plan `draft` or `active`),
 `exploratory_incomplete` (session `planned`, `active` or `paused`),
@@ -421,6 +457,8 @@ warnings) using the existing print toolbar.
 No migration, no new environment variable.
 
 ## S7-F9 — Risk-Based Testing
+
+**Status:** completed.
 
 **Goal:** give requirements, work items and test cases an explainable risk
 score so QA executes the riskiest items first, and surface high/critical items
@@ -558,6 +596,8 @@ all with tenant RLS.
 - Not included: bulk editing.
 
 ## S7-F10 — Test Case Review & Approval
+
+**Status:** completed.
 
 **Goal:** a formal review and approval workflow for test cases, so a team can
 tell which cases are ready for controlled use. The approval belongs to one
@@ -702,6 +742,8 @@ risk); `metrics.review` is `null` when review is optional.
 
 ## S7-F11 — Coverage Gap Detection
 
+**Status:** completed.
+
 **Goal:** one project-level list of QA coverage gaps — requirements, work
 items and risky cases without enough tests, without recent valid evidence, or
 with failing evidence. It is computed on read from data other phases already
@@ -779,7 +821,7 @@ review policy and `unapprovedCountsAsCoverage`, blocked setting, recent
 window, release/plan/cycle/environment filters, tenant/project isolation,
 permissions, settings validation and audit; Web unit EN/ES; E2E.
 
-### Debt fix (before S7-F12)
+### Debt fix (S7-F11 debt, `c79729f`)
 
 Three corrections, migration `20270613100000_coverage_gap_acceptances_run_environment`:
 
@@ -814,3 +856,92 @@ Three corrections, migration `20270613100000_coverage_gap_acceptances_run_enviro
    API; the free-text `environment` stays. The migration backfills only
    unambiguous same-project name matches. The coverage filter uses
    `environmentId` and the cycle's environment, never names.
+
+## Stage 7 final summary
+
+Stage 7 turned suites and runs into a QA management layer. Every capability is
+multi-tenant (`organizationId` + RLS for the `qaflow_app` role), project-scoped
+(404 for foreign or hidden resources, 403 for a project-level revoke),
+audited, available in English and Spanish, and works without any external
+provider.
+
+| Capability                  | What was delivered                                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Test Plans                  | Plans with scope by suites, cases and filters, frozen scope with versions, lifecycle, progress and coverage, runs attached to plans.                                                       |
+| Test Cycles                 | Cycles inside a plan with environment and release, lifecycle, frozen plan scope, progress per cycle.                                                                                       |
+| Parameterized Testing       | Parameters and datasets on cases (versioned), one iteration per dataset row in runs, CSV import/export of datasets.                                                                        |
+| Test Case Versioning        | Immutable versions on every content change, history, per-field diff, restore as a new version, run snapshots linked to versions.                                                           |
+| Exploratory Testing         | Chartered, timeboxed sessions with notes, findings, timeline and metrics; findings converted into defects.                                                                                 |
+| Flaky Test Detection        | Windowed detection (flaky, suspect, failing), CI results included, manual confirm/dismiss/clear marks with history.                                                                        |
+| QA Metrics                  | Project dashboard: execution KPIs, rates with a minimum sample, plan/cycle progress, defects, flaky evolution, filters by plan, cycle, release and environment.                            |
+| Release Readiness           | GO / GO WITH RISKS / NO-GO / INSUFFICIENT DATA from gates, execution, plans, cycles, defects, coverage gaps, review, flaky and exploratory evidence; printable view.                       |
+| Risk-Based Testing          | Explainable score per requirement, work item and case; manual assessment; per-project weights and thresholds; history and trend; direct work item ↔ case links.                            |
+| Test Case Review & Approval | `draft → in_review → approved` per version, reviewers, comments, history; per-project policy (`reviewRequired`, unanimous or N of M, self-approval forbidden), enforcement, notifications. |
+| Coverage Gap Detection      | Gaps for requirements, work items and risky cases (uncovered, not executed, failing, risk-escalated); per-project settings; audited acceptance with expiry; single source for readiness.   |
+
+**Per-project configuration added in Stage 7** (no row = safe defaults that
+keep the previous behaviour):
+
+| Setting                  | Table                       | Read               | Change               |
+| ------------------------ | --------------------------- | ------------------ | -------------------- |
+| Risk weights, thresholds | `risk_settings`             | `analytics.read`   | `risk.manage`        |
+| Test case review policy  | `test_case_review_settings` | `test_design.read` | `test_design.manage` |
+| Coverage gap settings    | `coverage_gap_settings`     | `analytics.read`   | `risk.manage`        |
+
+**Migrations of Stage 7** (16, plus `20270502100000_password_reset` from the
+login findings in between): `20270321100000_test_plans` …
+`20270613100000_coverage_gap_acceptances_run_environment`. The repository has
+44 migrations in total.
+
+## Stage 7 consolidated technical debt
+
+Nothing here blocks Stage 8. Details and history live in
+[`technical-debt.md`](technical-debt.md) (entries 62–67 and 70–75).
+
+**Performance and storage**
+
+- Flaky detection, QA metrics, readiness, risk and coverage gaps are computed
+  on every read; large projects need cached or incremental projections (67,
+  70, 72, 73, 75).
+- Readiness has no snapshot at release time; gaps have no history or trend
+  (72, 75). Risk history is written on read, not by a background job (73).
+
+**Configuration still global**
+
+- Flaky rules, QA metrics sample sizes and readiness thresholds
+  (`READINESS_MIN_VERDICTS`, `READINESS_MAX_FAILED_RATE`) are constants (67,
+  70, 72).
+- Readiness evaluates quality gates for the default environment only and has
+  no "required" plans or cycles (72).
+
+**Data model gaps**
+
+- Plans and cycles have no direct requirement link (73, 75).
+- Runs are not generated from plans or cycles, and a run's environment is not
+  checked against its cycle's environment (62, 63).
+- `test_runs.environmentId` exists since the S7-F11 debt fix, but the QA
+  metrics environment filter still compares the free-text name; legacy runs
+  without an unambiguous match keep only the text (70, 75).
+- Recovered test case versions from before S7-F4 are partial; version diff is
+  per field and per step position (65).
+- Parameters are not interpolated into steps; ingestion ignores datasets (64).
+- Exploratory attachments are metadata only; findings cannot be edited (66).
+
+**Workflow limits**
+
+- Review: no self-approval exception, no threaded or editable comments, no
+  bulk submit/approve, exports/imports ignore review state, any version
+  invalidates the approval, standalone runs are not controlled, no required
+  reviewers or reminders (74).
+- Risk: test case versions are not diffed for relevance, any development
+  artifact counts as a change, no bulk editing of risk inputs (73).
+- Coverage gaps: acceptance is lost when a gap changes type, no admin override
+  for critical uncovered gaps, no expiry reminders, no notification when a gap
+  appears (75).
+- Flaky marks have no optimistic locking; retries inside a run count as
+  separate results (67).
+
+**i18n**
+
+- API messages are English; the Web translates by error and reason codes (69,
+  75).

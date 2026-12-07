@@ -17,6 +17,7 @@ export interface TestAppOptions {
   billingWebhookRateLimitMax?: number;
   importRateLimitMax?: number;
   ingestion?: Partial<AppConfigService['ingestion']>;
+  projections?: Partial<AppConfigService['projections']>;
   /** Receives the application's log lines; silent by default. */
   logger?: LoggerService;
 }
@@ -52,6 +53,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
       return options.importRateLimitMax === undefined
         ? imports
         : { ...imports, rateLimitMax: options.importRateLimitMax };
+    }
+    override get projections(): AppConfigService['projections'] {
+      return { ...super.projections, ...options.projections };
     }
     override get ingestion(): AppConfigService['ingestion'] {
       return { ...super.ingestion, ...options.ingestion };

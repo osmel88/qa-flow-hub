@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import {
   DEFAULT_RISK_CONFIG,
@@ -34,6 +34,8 @@ import { NotFoundError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { FlakyService } from '../flaky/flaky.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { earliestOf, windowBoundary } from '../projections/projection-freshness';
+import { ProjectionsService } from '../projections/projections.service';
 import { TestCyclesService } from '../test-plans/test-cycles.service';
 import { TestPlansService } from '../test-plans/test-plans.service';
 import { AssessmentRow, RiskEntityRow, RiskRepository } from './risk.repository';
@@ -58,6 +60,37 @@ interface CaseFacts {
   /** Latest executed result status; null when the case never ran. */
   latestStatus: string | null;
   flakyStatus: string;
+}
+
+/** {@link ProjectRisk} as JSON can hold it: maps become entry lists. */
+interface StoredRisk {
+  views: RiskView[];
+  cases: Array<[string, CaseFacts]>;
+  casesOfRequirement: Array<[string, string[]]>;
+  requirementsOfWorkItem: Array<[string, string[]]>;
+}
+
+function toStoredRisk(risk: ProjectRisk): StoredRisk {
+  const sets = (map: Map<string, Set<string>>): Array<[string, string[]]> =>
+    [...map].map(([key, set]) => [key, [...set]]);
+  return {
+    views: risk.views,
+    cases: [...risk.cases],
+    casesOfRequirement: sets(risk.casesOfRequirement),
+    requirementsOfWorkItem: sets(risk.requirementsOfWorkItem),
+  };
+}
+
+function fromStoredRisk(stored: StoredRisk): ProjectRisk {
+  const sets = (entries: Array<[string, string[]]>) =>
+    new Map(entries.map(([key, ids]) => [key, new Set(ids)]));
+  return {
+    views: stored.views,
+    byKey: new Map(stored.views.map((view) => [viewKey(view.entity.type, view.entity.id), view])),
+    cases: new Map(stored.cases),
+    casesOfRequirement: sets(stored.casesOfRequirement),
+    requirementsOfWorkItem: sets(stored.requirementsOfWorkItem),
+  };
 }
 
 /** Risk views of one project, evaluated together because they share the case facts. */
@@ -97,7 +130,7 @@ const readinessLink = (view: RiskView): ReadinessLink => ({
  * `risk_assessments`, whose changes go to the audit log.
  */
 @Injectable()
-export class RiskService {
+export class RiskService implements OnModuleInit {
   constructor(
     private readonly risk: RiskRepository,
     private readonly access: ProjectAccessService,
@@ -106,7 +139,15 @@ export class RiskService {
     private readonly cycles: TestCyclesService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly projections: ProjectionsService,
   ) {}
+
+  onModuleInit(): void {
+    this.projections.register('risk', async (projectId, _scopeKey, now) => {
+      const { risk, validUntil } = await this.evaluateLive(projectId, now);
+      return { value: toStoredRisk(risk), validUntil };
+    });
+  }
 
   async list(query: ListRiskQuery): Promise<Paginated<RiskView>> {
     const projectId = await this.access.authorizeProjectScope(query.projectId);
@@ -283,6 +324,32 @@ export class RiskService {
 
   /** Every risk view of a project; the project must already be authorized. */
   async evaluate(projectId: string, now: Date = new Date()): Promise<ProjectRisk> {
+    return (await this.evaluateWithValidity(projectId, now)).risk;
+  }
+
+  /**
+   * {@link evaluate} plus the first instant a time window (defect history,
+   * recent change) can change it. With projections on (S8-F1) the stored
+   * evaluation answers while servable; off, this is the live computation.
+   */
+  async evaluateWithValidity(
+    projectId: string,
+    now: Date = new Date(),
+  ): Promise<{ risk: ProjectRisk; validUntil: Date | null }> {
+    if (!this.projections.enabled) return this.evaluateLive(projectId, now);
+    const read = await this.projections.read<StoredRisk>(projectId, 'risk', 'project', now);
+    return { risk: fromStoredRisk(read.value), validUntil: read.validUntil };
+  }
+
+  /**
+   * The live evaluation (S7-F9). It also records the risk history of items
+   * whose score or level changed; with projections on that happens whenever
+   * the projection is rebuilt, which is whenever the result can change.
+   */
+  private async evaluateLive(
+    projectId: string,
+    now: Date,
+  ): Promise<{ risk: ProjectRisk; validUntil: Date | null }> {
     const [requirements, workItems, testCases] = (await Promise.all(
       RISK_ENTITY_TYPES.map((type) => this.risk.entities(type, { projectId })),
     )) as [RiskEntityRow[], RiskEntityRow[], RiskEntityRow[]];
@@ -410,12 +477,27 @@ export class RiskService {
     for (const row of testCases) build('test_case', row, [row.id]);
 
     await this.recordSnapshots(projectId, views, now);
+    const validUntil = earliestOf(
+      windowBoundary(
+        defects.map((defect) => defect.createdAt),
+        config.windows.defectHistoryDays * DAY_MS,
+        now,
+      ),
+      windowBoundary(
+        [...changes.values()].map((change) => change.at),
+        config.windows.recentChangeDays * DAY_MS,
+        now,
+      ),
+    );
     return {
-      views,
-      byKey: new Map(views.map((view) => [viewKey(view.entity.type, view.entity.id), view])),
-      cases,
-      casesOfRequirement,
-      requirementsOfWorkItem,
+      risk: {
+        views,
+        byKey: new Map(views.map((view) => [viewKey(view.entity.type, view.entity.id), view])),
+        cases,
+        casesOfRequirement,
+        requirementsOfWorkItem,
+      },
+      validUntil,
     };
   }
 

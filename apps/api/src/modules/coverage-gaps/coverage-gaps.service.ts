@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import {
   AcceptCoverageGapInput,
@@ -16,6 +16,7 @@ import {
   CoverageEvaluation,
   DEFAULT_COVERAGE_GAP_SETTINGS,
   ListCoverageGapsQuery,
+  ProjectionSource,
   RISK_LEVELS,
   evaluateCoverage as evaluateCoverageShared,
   isApprovedVersion,
@@ -26,6 +27,13 @@ import { PrismaService } from '../../database/prisma.service';
 import { ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import {
+  earliestOf,
+  filtersOf,
+  scopeKeyOf,
+  windowBoundary,
+} from '../projections/projection-freshness';
+import { ProjectionsService } from '../projections/projections.service';
 import { RiskService } from '../risk/risk.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { CoverageGapsRepository } from './coverage-gaps.repository';
@@ -55,12 +63,29 @@ const MESSAGES: Record<string, (values: Record<string, number | string>) => stri
   blocked: (v) => `${v['cases']} covering case(s) are blocked; blocked is not counted as evidence.`,
 };
 
+/** The filters that change which runs count as evidence: one projection each. */
+interface GapScope {
+  releaseId?: string | undefined;
+  testPlanId?: string | undefined;
+  testCycleId?: string | undefined;
+  environmentId?: string | undefined;
+}
+
+/** Every gap of one scope before acceptances and output filters. */
+interface ScopeGaps {
+  gaps: CoverageGapView[];
+  settings: CoverageGapSettings;
+  reviewRequired: boolean;
+}
+
 /**
- * Coverage gaps of a project (S7-F11), derived on read; nothing but the
- * settings is stored. Rules live in `evaluateCoverage()` (shared).
+ * Coverage gaps of a project (S7-F11). Rules live in `evaluateCoverage()`
+ * (shared). With projections on (S8-F1) the gaps of each evidence scope are
+ * stored and served until a write or the execution window changes them;
+ * acceptances and the output filters are always applied on read.
  */
 @Injectable()
-export class CoverageGapsService {
+export class CoverageGapsService implements OnModuleInit {
   constructor(
     private readonly gaps: CoverageGapsRepository,
     private readonly access: ProjectAccessService,
@@ -68,7 +93,14 @@ export class CoverageGapsService {
     private readonly reviewPolicy: TestCaseReviewPolicyService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly projections: ProjectionsService,
   ) {}
+
+  onModuleInit(): void {
+    this.projections.register('coverage_gaps', (projectId, scopeKey, now) =>
+      this.scopeGaps(projectId, filtersOf(scopeKey), now),
+    );
+  }
 
   async list(
     projectIdInput: string,
@@ -76,7 +108,13 @@ export class CoverageGapsService {
     now = new Date(),
   ): Promise<CoverageGapListView> {
     const projectId = await this.requireProject(projectIdInput);
-    const { gaps: filtered, settings, reviewRequired } = await this.compute(projectId, query, now);
+    const {
+      gaps: filtered,
+      settings,
+      reviewRequired,
+      computedAt,
+      source,
+    } = await this.compute(projectId, query, now);
     const byType = Object.fromEntries(
       COVERAGE_GAP_TYPES.map((type) => [type, 0]),
     ) as CoverageGapListView['summary']['byType'];
@@ -100,7 +138,8 @@ export class CoverageGapsService {
       },
       summary: { total: filtered.length, byType, bySeverity, accepted },
       settings: { ...settings, reviewRequired },
-      computedAt: now.toISOString(),
+      computedAt: computedAt.toISOString(),
+      source,
     };
   }
 
@@ -118,11 +157,55 @@ export class CoverageGapsService {
     projectId: string,
     query: ListCoverageGapsQuery,
     now: Date,
-  ): Promise<{
-    gaps: CoverageGapView[];
-    settings: CoverageGapSettings;
-    reviewRequired: boolean;
-  }> {
+  ): Promise<ScopeGaps & { computedAt: Date; source: ProjectionSource }> {
+    const scope: GapScope = {
+      releaseId: query.releaseId,
+      testPlanId: query.testPlanId,
+      testCycleId: query.testCycleId,
+      environmentId: query.environmentId,
+    };
+    const read = await this.projections.read<ScopeGaps>(
+      projectId,
+      'coverage_gaps',
+      scopeKeyOf({ ...scope }),
+      now,
+    );
+    const { settings, reviewRequired } = read.value;
+    const acceptances = await this.acceptanceViews(projectId, now);
+    const minRisk = query.riskLevel === undefined ? 0 : RISK_LEVELS.indexOf(query.riskLevel);
+    const gaps = read.value.gaps
+      .filter(
+        (gap) =>
+          (query.entityType === undefined || gap.entityType === query.entityType) &&
+          (query.requirementId === undefined ||
+            (gap.entityType === 'requirement' && gap.entity.id === query.requirementId)) &&
+          (query.workItemId === undefined ||
+            (gap.entityType === 'work_item' && gap.entity.id === query.workItemId)) &&
+          (query.status === undefined || gap.entity.status === query.status) &&
+          (minRisk === 0 ||
+            (gap.risk !== null && RISK_LEVELS.indexOf(gap.risk.level) >= minRisk)) &&
+          (query.type === undefined || gap.type === query.type) &&
+          (query.severity === undefined || gap.severity === query.severity),
+      )
+      .map((gap) => ({ ...gap, acceptance: acceptances.get(gap.id) ?? null }))
+      .filter(
+        (gap) =>
+          query.acceptance === undefined ||
+          (gap.acceptance?.status === 'active') === (query.acceptance === 'accepted'),
+      );
+    return { gaps, settings, reviewRequired, computedAt: read.computedAt, source: read.source };
+  }
+
+  /**
+   * The live computation of one evidence scope: every gap, sorted, without
+   * acceptances, plus the first instant the execution window (or a risk
+   * window) can change it.
+   */
+  private async scopeGaps(
+    projectId: string,
+    query: GapScope,
+    now: Date,
+  ): Promise<{ value: ScopeGaps; validUntil: Date | null }> {
     const project = await this.gaps.project(projectId);
     if (project === null) throw new NotFoundError('Project');
     const settings = await this.settingsOf(projectId);
@@ -130,7 +213,7 @@ export class CoverageGapsService {
     const scope = await this.scope(projectId, query);
 
     const requirements = await this.gaps.requirements(projectId);
-    const [workItems, cases, reqLinks, wiReqLinks, wiCaseLinks, results, riskView] =
+    const [workItems, cases, reqLinks, wiReqLinks, wiCaseLinks, results, riskRead] =
       await Promise.all([
         this.gaps.workItems(projectId),
         this.gaps.testCases(projectId),
@@ -138,9 +221,9 @@ export class CoverageGapsService {
         this.gaps.requirementWorkItemLinks(projectId),
         this.gaps.workItemCaseLinks(projectId),
         this.gaps.results(projectId, scope.runIds),
-        this.risk.evaluate(projectId, now),
+        this.risk.evaluateWithValidity(projectId, now),
       ]);
-    const acceptances = await this.acceptanceViews(projectId, now);
+    const riskView = riskRead.risk;
 
     const caseById = new Map(cases.map((row) => [row.id, row]));
     const latest = new Map<string, Latest>();
@@ -206,26 +289,12 @@ export class CoverageGapsService {
         (subject.entityType === 'requirement' && (scope.requirementIds?.has(subject.id) ?? false))
       );
     };
-    const minRisk = query.riskLevel === undefined ? 0 : RISK_LEVELS.indexOf(query.riskLevel);
 
     const all: CoverageGapView[] = [];
     for (const subject of subjects) {
-      if (query.entityType !== undefined && subject.entityType !== query.entityType) continue;
-      if (
-        query.requirementId !== undefined &&
-        !(subject.entityType === 'requirement' && subject.id === query.requirementId)
-      )
-        continue;
-      if (
-        query.workItemId !== undefined &&
-        !(subject.entityType === 'work_item' && subject.id === query.workItemId)
-      )
-        continue;
-      if (query.status !== undefined && subject.status !== query.status) continue;
       if (!inScope(subject)) continue;
       const view = riskView.byKey.get(`${subject.entityType}:${subject.id}`);
       const level = view?.level ?? null;
-      if (minRisk > 0 && (level === null || RISK_LEVELS.indexOf(level) < minRisk)) continue;
       const facts: CoverageCaseFact[] = subject.caseIds.flatMap((id) => {
         const row = caseById.get(id);
         if (row === undefined) return [];
@@ -240,28 +309,26 @@ export class CoverageGapsService {
         ];
       });
       for (const gap of evaluateFor(subject, level, facts, reviewRequired, settings, now)) {
-        const id = `${gap.type}:${subject.entityType}:${subject.id}`;
-        all.push(
-          this.toView(gap, subject, project, view, caseById, settings, acceptances.get(id), now),
-        );
+        all.push(this.toView(gap, subject, project, view, caseById, settings, undefined, now));
       }
     }
 
-    const filtered = all.filter(
-      (gap) =>
-        (query.type === undefined || gap.type === query.type) &&
-        (query.severity === undefined || gap.severity === query.severity) &&
-        (query.acceptance === undefined ||
-          (gap.acceptance?.status === 'active') === (query.acceptance === 'accepted')),
-    );
     const order = (gap: CoverageGapView) => COVERAGE_GAP_SEVERITIES.indexOf(gap.severity);
-    filtered.sort(
+    all.sort(
       (a, b) =>
         order(b) - order(a) ||
         a.entity.key.localeCompare(b.entity.key) ||
         a.type.localeCompare(b.type),
     );
-    return { gaps: filtered, settings, reviewRequired };
+    const validUntil = earliestOf(
+      riskRead.validUntil,
+      windowBoundary(
+        [...latest.values()].map((row) => row?.executedAt),
+        settings.recentExecutionDays * DAY_MS,
+        now,
+      ),
+    );
+    return { value: { gaps: all, settings, reviewRequired }, validUntil };
   }
 
   /**
@@ -464,7 +531,7 @@ export class CoverageGapsService {
    */
   private async scope(
     projectId: string,
-    query: ListCoverageGapsQuery,
+    query: GapScope,
   ): Promise<{
     caseIds: Set<string> | null;
     workItemIds: Set<string> | null;

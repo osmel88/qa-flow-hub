@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import {
   FLAKY_FAILING_TAIL,
@@ -11,6 +11,7 @@ import {
   FlakyHistoryEntry,
   FlakyMarkRef,
   FlakyMarkState,
+  FlakySource,
   FlakyStatus,
   FlakyTestDetailView,
   FlakyTestView,
@@ -25,47 +26,53 @@ import { PrismaService } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { filtersOf, scopeKeyOf } from '../projections/projection-freshness';
+import { ProjectionsService } from '../projections/projections.service';
 import { FlakyRepository, SampleRow } from './flaky.repository';
 
 type CaseRow = NonNullable<Awaited<ReturnType<FlakyRepository['findCase']>>>;
 type MarkRow = Awaited<ReturnType<FlakyRepository['marks']>>[number];
 
 /**
- * Flaky test detection (S7-F6). Nothing derived is stored: each read takes
- * the window of recent results and classifies it with the shared, documented
- * rules, then applies the current manual mark.
+ * Flaky test detection (S7-F6). Each live read takes the window of recent
+ * results and classifies it with the shared, documented rules, then applies
+ * the current manual mark. With projections on (S8-F1) the views of the whole
+ * project are stored per source and served until a write changes them; the
+ * rules count executions, not days, so no time window expires them.
  */
 @Injectable()
-export class FlakyService {
+export class FlakyService implements OnModuleInit {
   constructor(
     private readonly flaky: FlakyRepository,
     private readonly access: ProjectAccessService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly projections: ProjectionsService,
   ) {}
+
+  onModuleInit(): void {
+    this.projections.register('flaky', async (projectId, scopeKey) => ({
+      value: await this.liveViews(
+        projectId,
+        (filtersOf(scopeKey)['source'] ?? 'all') as FlakySource,
+      ),
+      validUntil: null,
+    }));
+  }
 
   async list(query: ListFlakyTestsQuery): Promise<Paginated<FlakyTestView>> {
     const projectId = await this.access.authorizeProjectScope(query.projectId);
     if (projectId === null) {
       return { data: [], meta: buildPaginationMeta(query, 0) };
     }
-    const samples = await this.flaky.samples(projectId, query.source);
-    const byCase = new Map<string, SampleRow[]>();
-    for (const sample of samples) {
-      byCase.set(sample.testCaseId, [...(byCase.get(sample.testCaseId) ?? []), sample]);
-    }
-    const ids = [...byCase.keys()];
     const filters = {
       ...(query.suiteId === undefined ? {} : { suiteId: query.suiteId }),
       ...(query.q === undefined ? {} : { q: query.q }),
     };
-    const [cases, marks] = await Promise.all([
-      this.flaky.cases(projectId, ids, filters),
-      this.flaky.currentMarks(projectId, ids),
-    ]);
-    let rows = cases.map((testCase) =>
-      toView(testCase, byCase.get(testCase.id) ?? [], marks.get(testCase.id) ?? null),
-    );
+    let rows =
+      this.projections.enabled && query.suiteId === undefined && query.q === undefined
+        ? await this.projectViews(projectId, query.source)
+        : await this.liveViews(projectId, query.source, filters);
     if (query.status !== undefined) {
       rows = rows.filter((row) => row.status === query.status);
     }
@@ -99,8 +106,29 @@ export class FlakyService {
    * `caseIds`. No access check: callers have already checked the project.
    */
   async views(projectId: string, caseIds?: readonly string[]): Promise<FlakyTestView[]> {
+    if (!this.projections.enabled) return this.liveViews(projectId, 'all', {}, caseIds);
+    const all = await this.projectViews(projectId, 'all');
+    if (caseIds === undefined) return all;
+    const only = new Set(caseIds);
+    return all.filter((view) => only.has(view.testCase.id));
+  }
+
+  /** Every view of the project for one source, from the projection when servable. */
+  private async projectViews(projectId: string, source: FlakySource): Promise<FlakyTestView[]> {
+    return (
+      await this.projections.read<FlakyTestView[]>(projectId, 'flaky', scopeKeyOf({ source }))
+    ).value;
+  }
+
+  /** The live computation (S7-F6), unchanged: cases with results, optionally narrowed. */
+  private async liveViews(
+    projectId: string,
+    source: FlakySource,
+    filters: { suiteId?: string; q?: string } = {},
+    caseIds?: readonly string[],
+  ): Promise<FlakyTestView[]> {
     const only = caseIds === undefined ? null : new Set(caseIds);
-    const samples = await this.flaky.samples(projectId, 'all');
+    const samples = await this.flaky.samples(projectId, source);
     const byCase = new Map<string, SampleRow[]>();
     for (const sample of samples) {
       if (only !== null && !only.has(sample.testCaseId)) continue;
@@ -109,7 +137,7 @@ export class FlakyService {
     const ids = [...byCase.keys()];
     if (ids.length === 0) return [];
     const [cases, marks] = await Promise.all([
-      this.flaky.cases(projectId, ids, {}),
+      this.flaky.cases(projectId, ids, filters),
       this.flaky.currentMarks(projectId, ids),
     ]);
     return cases.map((testCase) =>

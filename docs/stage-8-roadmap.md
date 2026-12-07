@@ -7,7 +7,17 @@ are global constants. Stage 8 makes those answers cheap, historical,
 configurable, visible across projects and actionable, and gives the platform
 the operational tooling to prove it.
 
-**Status:** proposed, awaiting approval. No phase has started.
+**Status:** approved (`9e26dae`). S8-F1 implemented; S8-F2 not started,
+awaiting approval.
+
+| Phase | Status                       |
+| ----- | ---------------------------- |
+| S8-F1 | implemented (see As built)   |
+| S8-F2 | not started — needs approval |
+| S8-F3 | not started                  |
+| S8-F4 | not started                  |
+| S8-F5 | not started                  |
+| S8-F6 | not started                  |
 
 ## Rules for the whole stage
 
@@ -159,6 +169,36 @@ marks must commit atomically with the write.
 67 (flaky computed on every read), 70 (QA metrics cost and environment filter
 by name), 73 (current risk computed on every read), 75 (gaps computed on every
 read; legacy runs without `environmentId` stay documented).
+
+### As built
+
+Migration `20270620100000_incremental_projections`;
+[ADR 0026](adr/0026-incremental-projections-snapshot-marks.md); course
+chapter 81. Two deliberate changes from the proposal above:
+
+- **Marks come from triggers, per project and transaction**
+  (`projection_dirty_marks (projectId, xid)`), not from service code per
+  kind/entity. Every input table has `projection_mark_dirty()`, so no write
+  path can forget to mark and a rollback leaves no mark. Freshness is
+  `pg_visible_in_snapshot(mark.xid, projection.snapshot)`, not a timestamp.
+- **One generic `projections` table** keyed by `(projectId, kind, scopeKey)`
+  holds the JSON output of the existing service function, instead of three
+  per-kind tables. `projection_states` only records when marks were last
+  pruned.
+
+Stored per kind:
+
+| Kind            | Scope key                                                             | Expires by time                          |
+| --------------- | --------------------------------------------------------------------- | ---------------------------------------- |
+| `coverage_gaps` | `project` or the evidence filters (release, plan, cycle, environment) | execution window, risk windows           |
+| `risk`          | `project`                                                             | defect history and recent-change windows |
+| `flaky`         | `source=all\|manual\|automation`                                      | never (window counts executions)         |
+
+Acceptances, output filters, pagination and the summary are applied on read.
+Flaky lists filtered by suite or text stay live. QA metrics reuses the flaky
+projection and filters by `test_runs.environmentId`. Release readiness reads
+gaps, risk and flaky through the same services. The worker always prunes and
+refreshes only with `PROJECTIONS_ENABLED=true`. Remaining debt: entry 76.
 
 ---
 

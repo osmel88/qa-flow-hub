@@ -12,6 +12,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DefectsModule } from './modules/defects/defects.module';
 import { HealthModule } from './modules/health/health.module';
 import { ExportsModule } from './modules/exports/exports.module';
+import { ProjectionsModule } from './modules/projections/projections.module';
 import { AutomationModule } from './modules/automation/automation.module';
 import { ReleasesModule } from './modules/releases/releases.module';
 import { CustomizationModule } from './modules/customization/customization.module';
@@ -87,6 +88,7 @@ import { TraceabilityModule } from './modules/traceability/traceability.module';
     DevelopmentModule,
     CodeReviewsModule,
     ExportsModule,
+    ProjectionsModule,
   ],
 })
 export class AppModule implements NestModule {

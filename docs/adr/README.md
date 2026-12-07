@@ -51,3 +51,4 @@ Date: YYYY-MM-DD
 | [0023](0023-work-items-ranked-hierarchy.md)             | Work items with a ranked hierarchy and composite references | accepted                  |
 | [0024](0024-backlog-gapped-ranks.md)                    | Backlog order as gapped integer ranks under a project lock  | accepted                  |
 | [0025](0025-provider-neutral-development-artifacts.md)  | Provider-neutral development artifacts linked to work items | accepted                  |
+| [0026](0026-incremental-projections-snapshot-marks.md)  | Incremental projections invalidated by transaction marks    | accepted                  |

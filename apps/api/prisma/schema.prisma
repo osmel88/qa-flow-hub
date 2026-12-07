@@ -2815,3 +2815,50 @@ model CoverageGapAcceptance {
   @@index([projectId, gapId])
   @@map("coverage_gap_acceptances")
 }
+
+/// S8-F1: "transaction `xid` changed an input of project `projectId`". Written
+/// only by the `projection_mark_dirty()` trigger, in the writing transaction;
+/// read through raw SQL (Prisma has no xid8 type).
+model ProjectionDirtyMark {
+  id             BigInt                @id @default(autoincrement())
+  organizationId String
+  projectId      String
+  xid            Unsupported("xid8")
+  markedAt       DateTime              @default(now()) @db.Timestamptz(6)
+
+  @@index([organizationId])
+  @@map("projection_dirty_marks")
+}
+
+/// S8-F1: a stored coverage gap, risk or flaky result of one project scope,
+/// with the PostgreSQL snapshot its inputs were read from.
+model Projection {
+  organizationId String
+  projectId      String
+  kind           String
+  scopeKey       String
+  payload        Json
+  snapshot       String
+  computedAt     DateTime  @db.Timestamptz(6)
+  validUntil     DateTime? @db.Timestamptz(6)
+  durationMs     Int
+  readAt         DateTime  @default(now()) @db.Timestamptz(6)
+  leaseUntil     DateTime? @db.Timestamptz(6)
+  lastError      String?
+  lastErrorAt    DateTime? @db.Timestamptz(6)
+
+  @@id([projectId, kind, scopeKey])
+  @@index([organizationId])
+  @@index([computedAt])
+  @@map("projections")
+}
+
+/// S8-F1: when the dirty marks of a project were last pruned.
+model ProjectionState {
+  projectId      String   @id
+  organizationId String
+  prunedAt       DateTime @db.Timestamptz(6)
+
+  @@index([organizationId])
+  @@map("projection_states")
+}

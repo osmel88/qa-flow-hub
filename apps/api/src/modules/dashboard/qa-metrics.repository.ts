@@ -113,7 +113,7 @@ export class QaMetricsRepository extends TenantAwareRepository {
       scope.environment === null
         ? Prisma.empty
         : Prisma.sql`AND (
-            lower(r.environment) = lower(${scope.environment.name})
+            r."environmentId" = ${scope.environment.id}
             OR EXISTS (
               SELECT 1 FROM test_cycle_runs cr JOIN test_cycles cy ON cy.id = cr."cycleId"
               WHERE cr."testRunId" = r.id AND cy."environmentId" = ${scope.environment.id}))`;

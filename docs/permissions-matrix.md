@@ -406,6 +406,17 @@ organization or a hidden project answers 404, a project-level revoke 403.
 
 Another organization or a hidden project answers 404, a project-level revoke 403. A release, plan, cycle or environment filter of another project answers 404.
 
+## Incremental projections (S8-F1)
+
+| Action                                                                | Permission       |
+| --------------------------------------------------------------------- | ---------------- |
+| View the stored projections of a project (`GET …/projections/status`) | `analytics.read` |
+
+There is no write API: projections are stored by the reads and the worker.
+Coverage gaps, risk, flaky and readiness keep their own permissions whether
+they are served live or from a projection. Another organization or a hidden
+project answers 404.
+
 ## Test case review & approval (S7-F10)
 
 | Action                                                        | Permission            |

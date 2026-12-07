@@ -177,6 +177,29 @@ export const envSchema = z
     NOTIFICATIONS_LEASE_SECONDS: z.coerce.number().int().min(10).max(3_600).default(120),
 
     /**
+     * Incremental projections (S8-F1, ADR 0026). Off by default: every read
+     * computes coverage gaps, risk and flaky status live, as before. On, reads
+     * serve the stored projection while no write and no time window changed
+     * it, and the in-process worker refreshes stale projections that were read
+     * recently. FRESHNESS_MS is a safety net: no projection older than it is
+     * ever served, even if nothing marked it stale.
+     */
+    PROJECTIONS_ENABLED: z.enum(['true', 'false']).default('false'),
+    PROJECTIONS_WORKER_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(3_600_000)
+      .default(30_000),
+    PROJECTIONS_FRESHNESS_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(7 * 24 * 3_600_000)
+      .default(3_600_000),
+    PROJECTIONS_BATCH: z.coerce.number().int().min(1).max(500).default(20),
+
+    /**
      * Multi-factor authentication (S3-F6, ADR 0021). The key encrypts TOTP
      * secrets at rest (AES-256-GCM, key derived with SHA-256) and peppers the
      * recovery-code and challenge hashes. Production refuses the default.
@@ -204,6 +227,7 @@ export const envSchema = z
     LOG_FORMAT: env.LOG_FORMAT ?? (env.NODE_ENV === 'production' ? 'json' : 'pretty'),
     METRICS_ENABLED: env.METRICS_ENABLED === 'true',
     NOTIFICATIONS_WORKER_ENABLED: env.NOTIFICATIONS_WORKER_ENABLED === 'true',
+    PROJECTIONS_ENABLED: env.PROJECTIONS_ENABLED === 'true',
   }))
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') {

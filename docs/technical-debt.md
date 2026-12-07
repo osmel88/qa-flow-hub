@@ -1417,10 +1417,10 @@ caller's own tenant, never of another one.
 
 ## 67. Flaky detection: what S7-F6 leaves (S7-F6)
 
-- **Computed on every read for the whole project**: the window query is
-  indexed and bounded to 20 results per case, but filtering and sorting
-  happen in memory. A project with tens of thousands of executed cases would
-  want a materialized projection refreshed on result writes.
+- **Computed on every read for the whole project** — resolved in S8-F1 when
+  `PROJECTIONS_ENABLED=true`: the views per source are stored and refreshed
+  by the projections worker (entry 76). Lists filtered by suite or text are
+  still computed live, and filtering and sorting still happen in memory.
 - **The rules are global constants**, not configurable per project.
 - **Retries inside one run count as separate results**; a JUnit report that
   already folds retries into one outcome hides that flakiness.
@@ -1482,11 +1482,9 @@ The S7-F7 dashboard computes everything on read. Known limits:
   (at most 20 of each, one transaction per row), and flaky counts and flaky
   evolution classify every executed case in memory. Fine for hundreds of cases
   and runs; tens of thousands need a materialized projection.
-- **Environment filter on runs.** The dashboard still matches a run by a
-  case-insensitive comparison of `test_runs.environment` with the environment
-  name (or through a cycle in that environment). Runs have a stable
-  `environmentId` since the S7-F11 debt fix, which coverage gaps already use;
-  the dashboard has not been switched to it yet.
+- **Environment filter on runs** — resolved in S8-F1: the dashboard matches
+  `test_runs.environmentId` (or a cycle in that environment), like coverage
+  gaps. Legacy runs with only the free text are not attributed (entry 75).
 - **Flaky scope.** Flaky counts follow the S7-F6 window per case and ignore the
   period and the run filters; flaky evolution uses the detected status only
   (manual marks are not replayed in time).
@@ -1581,8 +1579,8 @@ Resolved by the S7-F9 debt fix (migration
 
 Still open:
 
-- **The current risk is still computed on every read** for the whole
-  project; only history and trend read stored snapshots.
+- **The current risk is computed on every read** unless
+  `PROJECTIONS_ENABLED=true` (S8-F1, entry 76), which stores it per project.
 - **Snapshots are written when risk is read or edited,** not by a background
   job. A change nobody looks at appears in the history at the next read, so
   a point's time is when the change was observed.
@@ -1633,9 +1631,9 @@ from traceability, work item links, risk, review policy and run results.
 
 Still open:
 
-- **Computed on every read:** the endpoint loads the project's requirements,
-  work items, cases, links and results and evaluates risk; large projects
-  will need a cached or incremental projection.
+- **Computed on every read** unless `PROJECTIONS_ENABLED=true` (S8-F1, entry
+  76), which stores the gaps per evidence scope; acceptances and filters are
+  still applied on each read.
 - **No gap history or trend:** gaps are not snapshotted, so there is no
   "gaps over time" view and no notification when a new gap appears.
 - **Plans and cycles have no direct requirement link:** their scope reaches
@@ -1655,3 +1653,35 @@ Still open:
 - **No reminders when an acceptance is about to expire.**
 - **Messages are English in the API;** the Web localizes from the reason code
   and values.
+
+## 76. Incremental projections: what S8-F1 leaves
+
+S8-F1 (migration `20270620100000_incremental_projections`, ADR 0026) stores
+coverage gaps, risk and flaky status, invalidated by trigger marks and time
+windows. Off by default.
+
+- **Off by default.** Production keeps computing live until
+  `PROJECTIONS_ENABLED=true` is set; the deployment configuration was not
+  changed in this phase.
+- **Coarse invalidation:** any write to any watched table of a project makes
+  all of its projections stale, including writes that cannot change them
+  (assignments, descriptions). Cheap to rebuild today; finer marks are an
+  option if S8-F6 measurements show churn.
+- **New input tables need the trigger.** A table that starts feeding gaps,
+  risk or flaky without `projection_mark_dirty()` is only caught by
+  `PROJECTIONS_FRESHNESS_MS` (one hour by default).
+- **The first read after a write still computes live** unless the worker ran
+  in between; the worker refreshes only rows read in the last seven days.
+- **`detectedAt` of a served gap** is when the projection was computed, not
+  the request time.
+- **Risk history is still written during computation** (now at each rebuild
+  instead of each read); a dedicated history job is S8-F2.
+- **No metrics yet** for rebuild duration, hit ratio or backlog beyond the
+  status endpoint; they belong to S8-F6.
+- **Flaky lists filtered by suite or free text,** QA metrics execution and
+  defect KPIs, and readiness itself (plans, cycles, gates, defects) are still
+  computed on read.
+- **A failing scope** (for example a deleted release) keeps retrying every
+  lease until nobody reads it for seven days; it only records `lastError`.
+- **Marks are per transaction:** a very busy project accumulates marks until
+  the next worker pass; prune handles 200 projects per pass.

@@ -142,7 +142,7 @@ describe('QA metrics dashboard', () => {
   /** One run over `statuses` (one case each; `U` stays untested); returns result ids by case. */
   const run = async (
     cases: Record<string, string>,
-    extra: { environment?: string; releaseId?: string } = {},
+    extra: { environment?: string; environmentId?: string; releaseId?: string } = {},
   ): Promise<{ runId: string; results: Record<string, string> }> => {
     const runId = ok<{ id: string }>(
       await post('/api/v1/test-runs', {
@@ -215,7 +215,7 @@ describe('QA metrics dashboard', () => {
     // Staging run: 3 passed, 1 failed, 1 blocked, 1 skipped, 1 untested.
     const staging = await run(
       { [a]: 'P', [b]: 'P', [c]: 'P', [d]: 'F', [e]: 'B', [f]: 'S', [g]: 'U' },
-      { environment: 'staging', releaseId: release.id },
+      { environmentId: environment.id, releaseId: release.id },
     );
     // Another run without environment or release: a flaky pattern on case A.
     for (const status of ['F', 'P', 'F', 'P', 'F']) {

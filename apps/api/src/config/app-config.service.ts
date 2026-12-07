@@ -182,6 +182,20 @@ export class AppConfigService {
     };
   }
 
+  get projections(): {
+    enabled: boolean;
+    workerIntervalMs: number;
+    freshnessMs: number;
+    batch: number;
+  } {
+    return {
+      enabled: this.get('PROJECTIONS_ENABLED'),
+      workerIntervalMs: this.get('PROJECTIONS_WORKER_INTERVAL_MS'),
+      freshnessMs: this.get('PROJECTIONS_FRESHNESS_MS'),
+      batch: this.get('PROJECTIONS_BATCH'),
+    };
+  }
+
   get mfa(): {
     encryptionKey: string;
     issuer: string;

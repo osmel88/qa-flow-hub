@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { paginationQuerySchema } from '../common/pagination.js';
+import type { ProjectionSource } from '../projections/projection.contracts.js';
 
 /**
  * Coverage gap detection (S7-F11). Gaps are derived on read from
@@ -252,7 +253,9 @@ export interface CoverageGapListView {
     accepted: number;
   };
   settings: CoverageGapSettings & { reviewRequired: boolean };
+  /** When the gaps were computed: now, or when the served projection was (S8-F1). */
   computedAt: string;
+  source?: ProjectionSource;
 }
 
 /**

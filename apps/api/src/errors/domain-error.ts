@@ -121,6 +121,22 @@ export class TestCaseNotApprovedError extends DomainError {
   }
 }
 
+/**
+ * Publishing a release requires its readiness snapshot (S8-F2): when the
+ * snapshot cannot be computed or stored the publication is rolled back.
+ */
+export class ReadinessSnapshotFailedError extends DomainError {
+  readonly code = 'READINESS_SNAPSHOT_FAILED' as const;
+  readonly httpStatus = 503;
+
+  constructor(releaseId: string) {
+    super(
+      'The readiness snapshot of the release could not be captured, so the release was not published',
+      { releaseId },
+    );
+  }
+}
+
 export class ForbiddenError extends DomainError {
   readonly code = 'FORBIDDEN' as const;
   readonly httpStatus = 403;

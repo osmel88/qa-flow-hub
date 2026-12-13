@@ -15,6 +15,7 @@ import { CurrentUser, CurrentUserContext } from '../auth/decorators/current-user
 import { ProjectScoped } from '../auth/decorators/project-scoped.decorator';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { ReleasePipelineService } from './release-pipeline.service';
+import { ReleaseReadinessSnapshotsService } from './release-readiness-snapshots.service';
 import { ReleasesService } from './releases.service';
 
 @ApiTags('releases')
@@ -26,6 +27,7 @@ export class ReleasesController {
   constructor(
     private readonly releases: ReleasesService,
     private readonly pipelines: ReleasePipelineService,
+    private readonly snapshots: ReleaseReadinessSnapshotsService,
   ) {}
 
   @RequirePermission('releases.manage')
@@ -96,9 +98,13 @@ export class ReleasesController {
   @RequirePermission('releases.manage')
   @Post(':id/release')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Mark a release as shipped; no more runs can be attached' })
-  ship(@Param('id') id: string) {
-    return this.releases.transition(id, 'released');
+  @ApiOperation({
+    summary: 'Mark a release as shipped; no more runs can be attached',
+    description:
+      'Stores the readiness snapshot in the same transaction (S8-F2): 503 READINESS_SNAPSHOT_FAILED and no publication when it cannot be captured.',
+  })
+  ship(@Param('id') id: string, @CurrentUser() user: CurrentUserContext) {
+    return this.snapshots.publish(id, user.userId);
   }
 
   @RequirePermission('releases.manage')

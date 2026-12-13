@@ -14,11 +14,15 @@ import {
   CoverageGapSettingsView,
   CoverageGapView,
   CoverageEvaluation,
+  COVERAGE_GAP_SEVERITY,
+  CoverageGapEventKind,
   DEFAULT_COVERAGE_GAP_SETTINGS,
+  GapState,
   ListCoverageGapsQuery,
   ProjectionSource,
   RISK_LEVELS,
   evaluateCoverage as evaluateCoverageShared,
+  gapSubjectKey,
   isApprovedVersion,
   listCoverageGapsQuerySchema,
   parseGapId,
@@ -77,6 +81,57 @@ interface ScopeGaps {
   settings: CoverageGapSettings;
   reviewRequired: boolean;
 }
+
+/** What the gap history (S8-F2) records of a gap. */
+export function gapStateOf(gap: CoverageGapView): GapState {
+  return {
+    subjectKey: gapSubjectKey(gap.type, gap.entityType, gap.entity.id),
+    gapId: gap.id,
+    type: gap.type,
+    severity: gap.severity,
+    reason: gap.reason.code,
+    entityType: gap.entityType,
+    entityId: gap.entity.id,
+    entityKey: gap.entity.key,
+    entityTitle: gap.entity.title,
+    riskLevel: gap.risk?.level ?? null,
+  };
+}
+
+/** A coverage_gap_events row for `gap`. */
+export function gapEventRow(
+  projectId: string,
+  event: CoverageGapEventKind,
+  gap: GapState,
+  occurredAt: Date,
+  extra: {
+    previous?: GapState;
+    acceptanceId?: string | null;
+    actorId?: string | null;
+  } = {},
+) {
+  return {
+    projectId,
+    event,
+    subjectKey: gap.subjectKey,
+    gapId: gap.gapId,
+    entityType: gap.entityType,
+    entityId: gap.entityId,
+    entityKey: gap.entityKey,
+    entityTitle: gap.entityTitle,
+    type: gap.type,
+    severity: gap.severity,
+    reason: gap.reason,
+    riskLevel: gap.riskLevel,
+    previousType: extra.previous?.type ?? null,
+    previousSeverity: extra.previous?.severity ?? null,
+    previousReason: extra.previous?.reason ?? null,
+    acceptanceId: extra.acceptanceId ?? null,
+    actorId: extra.actorId ?? null,
+    occurredAt,
+  };
+}
+export type GapEventRow = ReturnType<typeof gapEventRow>;
 
 /**
  * Coverage gaps of a project (S7-F11). Rules live in `evaluateCoverage()`
@@ -153,11 +208,33 @@ export class CoverageGapsService implements OnModuleInit {
     return (await this.compute(projectId, query, now)).gaps;
   }
 
+  /**
+   * Every gap of the whole project with acceptances applied, for the history
+   * worker (S8-F2), plus the first instant a time window can change them.
+   * The caller has already resolved the project in its tenant.
+   */
+  async projectGaps(
+    projectId: string,
+    now = new Date(),
+  ): Promise<{ gaps: CoverageGapView[]; validUntil: Date | null }> {
+    const { gaps, validUntil } = await this.compute(
+      projectId,
+      listCoverageGapsQuerySchema.parse({}),
+      now,
+    );
+    return { gaps, validUntil };
+  }
+
+  /** The settings in force (defaults when never set), for snapshots and history. */
+  settingsInForce(projectId: string): Promise<CoverageGapSettings> {
+    return this.settingsOf(projectId);
+  }
+
   private async compute(
     projectId: string,
     query: ListCoverageGapsQuery,
     now: Date,
-  ): Promise<ScopeGaps & { computedAt: Date; source: ProjectionSource }> {
+  ): Promise<ScopeGaps & { computedAt: Date; source: ProjectionSource; validUntil: Date | null }> {
     const scope: GapScope = {
       releaseId: query.releaseId,
       testPlanId: query.testPlanId,
@@ -193,7 +270,14 @@ export class CoverageGapsService implements OnModuleInit {
           query.acceptance === undefined ||
           (gap.acceptance?.status === 'active') === (query.acceptance === 'accepted'),
       );
-    return { gaps, settings, reviewRequired, computedAt: read.computedAt, source: read.source };
+    return {
+      gaps,
+      settings,
+      reviewRequired,
+      computedAt: read.computedAt,
+      source: read.source,
+      validUntil: read.validUntil,
+    };
   }
 
   /**
@@ -379,6 +463,26 @@ export class CoverageGapsService implements OnModuleInit {
         },
         tx,
       );
+      const state = gapStateOf(gap);
+      if (gap.acceptance !== null) {
+        await this.gaps.addEvents(
+          [
+            gapEventRow(projectId, 'expired', state, new Date(gap.acceptance.expiresAt ?? now), {
+              acceptanceId: gap.acceptance.id,
+            }),
+          ],
+          tx,
+        );
+      }
+      await this.gaps.addEvents(
+        [
+          gapEventRow(projectId, 'accepted', state, now, {
+            acceptanceId: created.id,
+            actorId: userId,
+          }),
+        ],
+        tx,
+      );
       await this.audit.record(
         {
           action: AuditAction.create,
@@ -412,8 +516,18 @@ export class CoverageGapsService implements OnModuleInit {
     const current = await this.gaps.acceptance(projectId, acceptanceId);
     if (current === null) throw new NotFoundError('Coverage gap acceptance');
     if (current.revokedAt !== null) throw new ConflictError('Acceptance is already revoked');
+    const state = await this.stateOfGap(projectId, current, now);
     await this.prisma.runInTransaction(async (tx) => {
       await this.gaps.revokeAcceptance(current.id, userId, now, tx);
+      await this.gaps.addEvents(
+        [
+          gapEventRow(projectId, 'revoked', state, now, {
+            acceptanceId: current.id,
+            actorId: userId,
+          }),
+        ],
+        tx,
+      );
       await this.audit.record(
         {
           action: AuditAction.revoke,
@@ -427,6 +541,44 @@ export class CoverageGapsService implements OnModuleInit {
     });
     const row = await this.gaps.acceptance(projectId, acceptanceId);
     return (await this.views(row === null ? [] : [row], now))[0] as CoverageGapAcceptanceView;
+  }
+
+  /**
+   * The gap an acceptance is about, for its history event: the gap as it is
+   * now, else as the history last recorded it, else what the acceptance row knows.
+   */
+  async stateOfGap(
+    projectId: string,
+    acceptance: { gapId: string; gapType: string; entityType: string; entityId: string },
+    now: Date,
+    current?: readonly CoverageGapView[],
+  ): Promise<GapState> {
+    const gaps =
+      current ??
+      (
+        await this.compute(
+          projectId,
+          listCoverageGapsQuerySchema.parse({ entityType: acceptance.entityType }),
+          now,
+        )
+      ).gaps;
+    const live = gaps.find((gap) => gap.id === acceptance.gapId);
+    if (live !== undefined) return gapStateOf(live);
+    const last = await this.gaps.latestEvent(projectId, acceptance.gapId);
+    const type = acceptance.gapType as CoverageGapView['type'];
+    const entityType = acceptance.entityType as CoverageGapEntityType;
+    return {
+      subjectKey: gapSubjectKey(type, entityType, acceptance.entityId),
+      gapId: acceptance.gapId,
+      type,
+      severity: (last?.severity as GapState['severity'] | undefined) ?? COVERAGE_GAP_SEVERITY[type],
+      reason: last?.reason ?? 'unknown',
+      entityType,
+      entityId: acceptance.entityId,
+      entityKey: last?.entityKey ?? acceptance.entityId,
+      entityTitle: last?.entityTitle ?? '',
+      riskLevel: (last?.riskLevel as GapState['riskLevel'] | undefined) ?? null,
+    };
   }
 
   /** Every acceptance of the project (revoked and expired included), newest first. */

@@ -10,6 +10,6 @@ import { CoverageGapsService } from './coverage-gaps.service';
   imports: [ProjectsModule, RiskModule, TestCaseReviewPolicyModule],
   controllers: [CoverageGapsController],
   providers: [CoverageGapsService, CoverageGapsRepository],
-  exports: [CoverageGapsService],
+  exports: [CoverageGapsService, CoverageGapsRepository],
 })
 export class CoverageGapsModule {}

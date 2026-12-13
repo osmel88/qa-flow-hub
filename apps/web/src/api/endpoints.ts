@@ -234,6 +234,12 @@ import type {
   ListRiskQuery,
   AcceptCoverageGapInput,
   CoverageGapAcceptanceView,
+  CoverageGapHistoryView,
+  TrendGranularity,
+  CoverageGapTrendView,
+  QualityTrendView,
+  ReadinessSnapshotListView,
+  ReadinessSnapshotView,
   CoverageGapListView,
   CoverageGapSettingsInput,
   CoverageGapSettingsView,
@@ -766,6 +772,12 @@ export const releasesApi = {
     apiFetch<Paginated<ReleaseView>>(`/releases${query({ ...params, pageSize: 100 })}`),
   get: (id: string) => apiFetch<ReleaseView>(`/releases/${id}`),
   readiness: (id: string) => apiFetch<ReleaseReadinessView>(`/releases/${id}/readiness`),
+  snapshots: (id: string) =>
+    apiFetch<ReadinessSnapshotListView>(`/releases/${id}/readiness/snapshots`),
+  snapshot: (id: string, snapshotId: string) =>
+    apiFetch<ReadinessSnapshotView>(`/releases/${id}/readiness/snapshots/${snapshotId}`),
+  captureSnapshot: (id: string) =>
+    apiFetch<ReadinessSnapshotView>(`/releases/${id}/readiness/snapshots`, { method: 'POST' }),
   create: (body: CreateReleaseInput) =>
     apiFetch<ReleaseView>('/releases', { method: 'POST', body }),
   update: (id: string, body: UpdateReleaseInput) =>
@@ -1134,6 +1146,8 @@ export const exploratoryApi = {
 export const qaMetricsApi = {
   get: (projectId: string, params: Partial<Record<keyof QaMetricsQuery, string>>) =>
     apiFetch<QaMetricsView>(`/projects/${projectId}/qa-metrics${query(params)}`),
+  qualityTrend: (projectId: string, range: { from?: string; to?: string } = {}) =>
+    apiFetch<QualityTrendView>(`/projects/${projectId}/quality-trend${query(range)}`),
 };
 
 export const riskApi = {
@@ -1214,6 +1228,14 @@ export const coverageGapsApi = {
       method: 'POST',
       body,
     }),
+  trend: (
+    projectId: string,
+    range: { from?: string; to?: string; granularity?: TrendGranularity } = {},
+  ) => apiFetch<CoverageGapTrendView>(`/projects/${projectId}/coverage-gaps/trend${query(range)}`),
+  history: (projectId: string, gapId: string) =>
+    apiFetch<CoverageGapHistoryView>(
+      `/projects/${projectId}/coverage-gaps/${encodeURIComponent(gapId)}/history`,
+    ),
   revoke: (projectId: string, acceptanceId: string) =>
     apiFetch<CoverageGapAcceptanceView>(
       `/projects/${projectId}/coverage-gaps/acceptances/${acceptanceId}`,

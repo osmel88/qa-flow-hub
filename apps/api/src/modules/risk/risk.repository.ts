@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RiskEntityType } from '@qa-flow-hub/shared';
-import { PrismaService } from '../../database/prisma.service';
+import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
 
@@ -229,8 +229,8 @@ export class RiskRepository extends TenantAwareRepository {
   }
 
   /** Latest snapshot per item of a project (model query, so it runs under the tenant context). */
-  latestSnapshots(projectId: string) {
-    return this.prisma.riskSnapshot.findMany({
+  latestSnapshots(projectId: string, tx?: PrismaTransaction) {
+    return (tx ?? this.prisma).riskSnapshot.findMany({
       where: this.scope({ projectId }),
       distinct: ['entityType', 'entityId'],
       select: { entityType: true, entityId: true, score: true, level: true, computedLevel: true },
@@ -246,13 +246,17 @@ export class RiskRepository extends TenantAwareRepository {
       score: number;
       level: string;
       computedLevel: string;
+      factors: Prisma.InputJsonValue;
     }>,
+    config: Prisma.InputJsonValue,
     recordedAt: Date,
+    tx?: PrismaTransaction,
   ): Promise<void> {
     if (rows.length === 0) return;
-    await this.prisma.riskSnapshot.createMany({
+    await (tx ?? this.prisma).riskSnapshot.createMany({
       data: rows.map((row) => ({
         ...row,
+        config,
         projectId,
         recordedAt,
         organizationId: this.organizationId,
@@ -263,7 +267,7 @@ export class RiskRepository extends TenantAwareRepository {
   history(projectId: string, entityType: RiskEntityType, entityId: string, since: Date) {
     return this.prisma.riskSnapshot.findMany({
       where: this.scope({ projectId, entityType, entityId, recordedAt: { gte: since } }),
-      select: { recordedAt: true, score: true, level: true, computedLevel: true },
+      select: { recordedAt: true, score: true, level: true, computedLevel: true, factors: true },
       orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
     });
   }

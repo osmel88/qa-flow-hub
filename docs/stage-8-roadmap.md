@@ -7,14 +7,14 @@ are global constants. Stage 8 makes those answers cheap, historical,
 configurable, visible across projects and actionable, and gives the platform
 the operational tooling to prove it.
 
-**Status:** approved (`9e26dae`). S8-F1 implemented; S8-F2 not started,
-awaiting approval.
+**Status:** approved (`9e26dae`). S8-F1 and S8-F2 implemented; S8-F3 not
+started, awaiting approval.
 
 | Phase | Status                       |
 | ----- | ---------------------------- |
 | S8-F1 | implemented (see As built)   |
-| S8-F2 | not started — needs approval |
-| S8-F3 | not started                  |
+| S8-F2 | implemented (see As built)   |
+| S8-F3 | not started — needs approval |
 | S8-F4 | not started                  |
 | S8-F5 | not started                  |
 | S8-F6 | not started                  |
@@ -293,6 +293,52 @@ without evidence). Existing `risk_snapshots` stay the risk history table.
 
 72 (no readiness history), 73 (risk snapshots written on read), 75 (no gap
 history or trend).
+
+### As built
+
+Migration `20270627100000_historical_snapshots`;
+[ADR 0027](adr/0027-historical-snapshots-and-trends.md); course chapter 82.
+
+| Structure                     | Kind                      | Holds                                                                                                     |
+| ----------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `release_readiness_snapshots` | append-only               | trigger, decision, release status before capture, schema version, view JSON, settings JSON, counts, actor |
+| `coverage_gap_events`         | append-only               | event, subject, gap id, entity, type/severity/reason (and previous), risk level, acceptance, actor        |
+| `coverage_gap_states`         | working set (worker only) | gaps open at the last pass of each project, with `openedAt`                                               |
+| `project_quality_points`      | append-only               | metrics JSON, settings JSON, fingerprint                                                                  |
+| `project_history_states`      | worker state              | PostgreSQL snapshot, `computedAt`, `validUntil`, lease                                                    |
+| `risk_snapshots` (existing)   | now append-only           | new nullable `factors` and `config`                                                                       |
+
+All have RLS by `organizationId`; the app role cannot update or delete the
+append-only tables (`REVOKE` plus a `BEFORE UPDATE` trigger).
+`claim_history_refreshes()` claims due projects; `prune_projections()` now
+keeps an S8-F1 mark until the history snapshot of its project sees it.
+
+API as proposed: `GET|POST /releases/:id/readiness/snapshots`,
+`GET …/snapshots/:snapshotId`, `GET /projects/:id/coverage-gaps/trend?from&to&granularity=day|week`,
+`GET …/coverage-gaps/:gapId/history`, `GET /projects/:id/quality-trend?from&to`.
+
+Changes from the proposal above:
+
+- **One worker writes all history** (`HISTORY_WORKER_ENABLED`, on by default,
+  every `HISTORY_WORKER_INTERVAL_MS` = 60 s), separate from the S8-F1
+  projection worker, which stays off by default. It reuses the S8-F1 marks to
+  know a project changed; reads never write history.
+- **Quality points are change points, not one row per day.** A point is
+  stored when the fingerprint of metrics + settings changes; the API derives
+  daily values. There is no missing day to fill, so no `backfilled` marker.
+- **Gap events:** `baseline`, `opened`, `changed` (escalation or severity /
+  reason change inside a family), `resolved`, `accepted`, `revoked`,
+  `expired`. Gaps are followed by family (`uncovered`, `not_executed`,
+  `failing`), so a risk escalation is one `changed` event. The gap history
+  endpoint returns the whole item's events.
+- **Snapshot view JSON is stored whole** (no top-N trimming): the readiness
+  view already bounds its lists.
+- **Manual capture** is for open releases (`planned`, `in_progress`) only; a
+  released or archived release keeps its publication snapshot.
+- Publication failing because of the snapshot answers
+  `503 READINESS_SNAPSHOT_FAILED` and leaves the release unpublished.
+
+Remaining debt: entry 77.
 
 ---
 

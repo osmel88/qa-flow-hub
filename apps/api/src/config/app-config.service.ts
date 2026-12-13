@@ -196,6 +196,20 @@ export class AppConfigService {
     };
   }
 
+  get history(): {
+    workerEnabled: boolean;
+    workerIntervalMs: number;
+    maxAgeMs: number;
+    batch: number;
+  } {
+    return {
+      workerEnabled: this.get('HISTORY_WORKER_ENABLED'),
+      workerIntervalMs: this.get('HISTORY_WORKER_INTERVAL_MS'),
+      maxAgeMs: this.get('HISTORY_MAX_AGE_MS'),
+      batch: this.get('HISTORY_BATCH'),
+    };
+  }
+
   get mfa(): {
     encryptionKey: string;
     issuer: string;

@@ -4,8 +4,8 @@ import { expect, test } from '@playwright/test';
  * Risk-based testing (S7-F9): the risk ranking lists a new requirement with
  * its derived score, the requirement detail explains every factor, a manual
  * level overrides the computed one, and the screens work in English and
- * Spanish. The project configuration changes the computed level, the risk
- * history records it, and a test case linked directly to a work item counts
+ * Spanish. The project configuration changes the computed level, the history
+ * worker records it in the risk history, and a test case linked directly to a work item counts
  * as its coverage. The scoring and readiness rules are covered by the shared and
  * integration suites.
  */
@@ -54,6 +54,21 @@ test('risk ranking, explainable factors and a manual override in EN/ES', async (
     await page.getByRole('link', { name: 'RSK-R-1 · Refunds reach the card' }).click();
   });
 
+  /**
+   * The history worker records a change on its next pass, not the save, so
+   * wait for each point before the next change (one pass could merge two).
+   */
+  const expectRiskHistory = async (count: number) => {
+    const points = page
+      .getByRole('region', { name: 'Risk', exact: true })
+      .getByRole('list', { name: 'Risk history' })
+      .getByRole('listitem');
+    await expect(async () => {
+      await page.reload();
+      await expect(points).toHaveCount(count, { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  };
+
   await test.step('the requirement explains its factors and accepts a manual level', async () => {
     const panel = page.getByRole('region', { name: 'Risk', exact: true });
     await expect(
@@ -63,10 +78,12 @@ test('risk ranking, explainable factors and a manual override in EN/ES', async (
       panel.getByText('Impact 2/4 (from priority) × probability 2/4 (default).'),
     ).toBeVisible();
     await expect(panel.getByText('No test case covers it.')).toBeVisible();
+    await expectRiskHistory(1);
     await panel.getByLabel('Manual level').selectOption('critical');
     await panel.getByLabel('Rationale').fill('Money movement');
     await panel.getByRole('button', { name: 'Save risk' }).click();
     await expect(panel.getByText('Level set manually to Critical. — Money movement')).toBeVisible();
+    await expectRiskHistory(2);
   });
 
   await test.step('the same screens in Spanish', async () => {
@@ -92,9 +109,7 @@ test('risk ranking, explainable factors and a manual override in EN/ES', async (
     const panel = page.getByRole('region', { name: 'Risk', exact: true });
     await expect(panel.getByText(/Score 20\/100 · priority P1 · computed level Low/)).toBeVisible();
     await expect(panel.getByRole('heading', { name: 'Risk history' })).toBeVisible();
-    await expect(
-      panel.getByRole('list', { name: 'Risk history' }).getByRole('listitem'),
-    ).toHaveCount(3);
+    await expectRiskHistory(3);
   });
 
   await test.step('a test case linked directly to a work item covers it', async () => {

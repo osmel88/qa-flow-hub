@@ -53,3 +53,4 @@ export * from './development/environment.contracts.js';
 export * from './code-reviews/code-review.contracts.js';
 export * from './requirements/requirement-links.contracts.js';
 export * from './projections/projection.contracts.js';
+export * from './history/history.contracts.js';

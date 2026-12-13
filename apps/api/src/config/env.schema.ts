@@ -200,6 +200,23 @@ export const envSchema = z
     PROJECTIONS_BATCH: z.coerce.number().int().min(1).max(500).default(20),
 
     /**
+     * Historical snapshots and trends (S8-F2, ADR 0027). The history worker
+     * records coverage gap events, risk history and project quality points for
+     * each project whose inputs changed, a time window passed, or whose last
+     * pass is older than HISTORY_MAX_AGE_MS. On by default: history starts at
+     * deployment. Integration tests drive it by hand.
+     */
+    HISTORY_WORKER_ENABLED: z.enum(['true', 'false']).default('true'),
+    HISTORY_WORKER_INTERVAL_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
+    HISTORY_MAX_AGE_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(7 * 24 * 3_600_000)
+      .default(24 * 3_600_000),
+    HISTORY_BATCH: z.coerce.number().int().min(1).max(200).default(10),
+
+    /**
      * Multi-factor authentication (S3-F6, ADR 0021). The key encrypts TOTP
      * secrets at rest (AES-256-GCM, key derived with SHA-256) and peppers the
      * recovery-code and challenge hashes. Production refuses the default.
@@ -228,6 +245,7 @@ export const envSchema = z
     METRICS_ENABLED: env.METRICS_ENABLED === 'true',
     NOTIFICATIONS_WORKER_ENABLED: env.NOTIFICATIONS_WORKER_ENABLED === 'true',
     PROJECTIONS_ENABLED: env.PROJECTIONS_ENABLED === 'true',
+    HISTORY_WORKER_ENABLED: env.HISTORY_WORKER_ENABLED === 'true',
   }))
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') {

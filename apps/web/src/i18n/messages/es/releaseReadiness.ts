@@ -3,7 +3,7 @@ import type { releaseReadiness as source } from '../en/releaseReadiness';
 export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
   'releaseReadiness.title': 'Preparación de la release',
   'releaseReadiness.description':
-    'Se calcula en cada visita a partir de las puertas de calidad, ejecuciones, planes, ciclos, defectos, cobertura de requisitos, pruebas inestables y sesiones exploratorias. No se guarda nada.',
+    'Se calcula en cada visita a partir de las puertas de calidad, ejecuciones, planes, ciclos, defectos, huecos de cobertura, riesgo, pruebas inestables y sesiones exploratorias. Al publicar la release se guarda un snapshot.',
   'releaseReadiness.printable': 'Informe de preparación imprimible',
   'releaseReadiness.printTitle': 'Informe de preparación',
   'releaseReadiness.project': 'Proyecto',

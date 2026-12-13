@@ -256,6 +256,25 @@ export class CoverageGapsRepository extends TenantAwareRepository {
     });
   }
 
+  /** Gap history (S8-F2): append-only; an `expired` event is written once per acceptance. */
+  async addEvents(
+    rows: Array<Omit<Prisma.CoverageGapEventCreateManyInput, 'organizationId'>>,
+    tx?: PrismaTransaction,
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    await (tx ?? this.prisma).coverageGapEvent.createMany({
+      data: rows.map((row) => ({ ...row, organizationId: this.organizationId })),
+      skipDuplicates: true,
+    });
+  }
+
+  latestEvent(projectId: string, gapId: string) {
+    return this.prisma.coverageGapEvent.findFirst({
+      where: this.scope({ projectId, gapId }),
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
   users(ids: string[]) {
     return this.prisma.user.findMany({
       where: { id: { in: ids } },

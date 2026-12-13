@@ -24,6 +24,7 @@ import { useProject } from '../project/project-context';
 import { NoProject } from './NoProject';
 import { FLAKY_TONE } from './FlakyTestsPage';
 import { RiskSummaryCard } from '../components/Risk';
+import { QualityTrendCard } from '../components/History';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -185,6 +186,7 @@ export function QaMetricsPage(): React.JSX.Element {
         </DataState>
       )}
       {enabled && <RiskSummaryCard projectId={projectId} />}
+      {enabled && <QualityTrendCard projectId={projectId} />}
     </>
   );
 }

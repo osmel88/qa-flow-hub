@@ -552,6 +552,11 @@ model Organization {
   riskSettings        RiskSetting[]
   riskSnapshots       RiskSnapshot[]
   workItemTestCases   WorkItemTestCase[]
+  readinessSnapshots  ReleaseReadinessSnapshot[]
+  coverageGapEvents   CoverageGapEvent[]
+  coverageGapStates   CoverageGapState[]
+  qualityPoints       ProjectQualityPoint[]
+  historyStates       ProjectHistoryState[]
   testCaseReviews     TestCaseReview[]
   testCaseReviewers   TestCaseReviewReviewer[]
   testCaseReviewNotes TestCaseReviewComment[]
@@ -686,6 +691,11 @@ model Project {
   riskSettings        RiskSetting?
   riskSnapshots       RiskSnapshot[]
   testCaseReviews     TestCaseReview[]
+  readinessSnapshots  ReleaseReadinessSnapshot[]
+  coverageGapEvents   CoverageGapEvent[]
+  coverageGapStates   CoverageGapState[]
+  qualityPoints       ProjectQualityPoint[]
+  historyState        ProjectHistoryState?
 
   @@unique([organizationId, key])
   @@index([organizationId, status])
@@ -1648,6 +1658,7 @@ model Release {
   builds               DevelopmentArtifact[]
   qualityGateOverrides QualityGateOverride[]
   approvals            ReleaseApproval[]
+  readinessSnapshots   ReleaseReadinessSnapshot[]
 
   testPlans TestPlan[]
 
@@ -2659,6 +2670,9 @@ model RiskSnapshot {
   computedLevel  String
   level          String
   recordedAt     DateTime @default(now())
+  /// S8-F2: the factors and risk configuration in force; NULL before S8-F2.
+  factors        Json?
+  config         Json?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -2820,11 +2834,11 @@ model CoverageGapAcceptance {
 /// only by the `projection_mark_dirty()` trigger, in the writing transaction;
 /// read through raw SQL (Prisma has no xid8 type).
 model ProjectionDirtyMark {
-  id             BigInt                @id @default(autoincrement())
+  id             BigInt              @id @default(autoincrement())
   organizationId String
   projectId      String
   xid            Unsupported("xid8")
-  markedAt       DateTime              @default(now()) @db.Timestamptz(6)
+  markedAt       DateTime            @default(now()) @db.Timestamptz(6)
 
   @@index([organizationId])
   @@map("projection_dirty_marks")
@@ -2861,4 +2875,126 @@ model ProjectionState {
 
   @@index([organizationId])
   @@map("projection_states")
+}
+
+/// S8-F2: the readiness view of a release frozen at publication (`released`)
+/// or on demand (`manual`), with the settings in force. Append-only: a
+/// trigger refuses UPDATE and the app role cannot DELETE.
+model ReleaseReadinessSnapshot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  releaseId      String
+  release        Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  trigger        String
+  decision       String
+  releaseStatus  String
+  schemaVersion  Int
+  view           Json
+  settings       Json
+  blockers       Int
+  warnings       Int
+  capturedById   String?
+  capturedByName String?
+  capturedAt     DateTime     @default(now())
+
+  @@index([releaseId, capturedAt])
+  @@index([organizationId, projectId, capturedAt])
+  @@map("release_readiness_snapshots")
+}
+
+/// S8-F2: what happened to a coverage gap, append-only. `subjectKey` is the
+/// gap family and entity (`uncovered:requirement:<id>`) so an escalation from
+/// `requirement_uncovered` to `high_risk_uncovered` is one `changed` event.
+model CoverageGapEvent {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId        String
+  project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subjectKey       String
+  gapId            String
+  event            String
+  entityType       String
+  entityId         String
+  entityKey        String
+  entityTitle      String
+  type             String
+  severity         String
+  reason           String
+  riskLevel        String?
+  previousType     String?
+  previousSeverity String?
+  previousReason   String?
+  acceptanceId     String?
+  actorId          String?
+  occurredAt       DateTime
+  recordedAt       DateTime     @default(now())
+
+  @@index([projectId, occurredAt])
+  @@index([projectId, entityType, entityId])
+  @@index([organizationId])
+  @@map("coverage_gap_events")
+}
+
+/// S8-F2: the open gaps the history worker saw last (working state).
+model CoverageGapState {
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subjectKey     String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  gapId          String
+  entityType     String
+  entityId       String
+  entityKey      String
+  entityTitle    String
+  type           String
+  severity       String
+  reason         String
+  riskLevel      String?
+  openedAt       DateTime
+
+  @@id([projectId, subjectKey])
+  @@index([organizationId])
+  @@map("coverage_gap_states")
+}
+
+/// S8-F2: a project quality point, written only when the metrics or the
+/// settings in force differ from the previous point. Append-only.
+model ProjectQualityPoint {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fingerprint    String
+  metrics        Json
+  settings       Json
+  recordedAt     DateTime     @default(now())
+
+  @@index([projectId, recordedAt])
+  @@index([organizationId])
+  @@map("project_quality_points")
+}
+
+/// S8-F2: the history worker's bookkeeping per project. Rows are created by
+/// `claim_history_refreshes()`; `snapshot` is read through raw SQL.
+model ProjectHistoryState {
+  projectId      String       @id
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  snapshot       String?
+  computedAt     DateTime?    @db.Timestamptz(6)
+  validUntil     DateTime?    @db.Timestamptz(6)
+  leaseUntil     DateTime?    @db.Timestamptz(6)
+  lastError      String?
+  lastErrorAt    DateTime?    @db.Timestamptz(6)
+  trackedSince   DateTime?    @db.Timestamptz(6)
+
+  @@index([organizationId])
+  @@map("project_history_states")
 }

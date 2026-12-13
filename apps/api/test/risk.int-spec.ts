@@ -1,6 +1,8 @@
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { TenantContextService } from '../src/database/tenant-context.service';
+import { HistoryService } from '../src/modules/history/history.service';
 import { createTestApp } from './utils/create-test-app';
 import { TestAccount, TestWorkspace, createWorkspace, injector } from './utils/workspace';
 
@@ -711,11 +713,27 @@ describe('Risk-based testing', () => {
     }
   });
 
-  it('records risk history only on change and replays it as a trend', async () => {
+  it('records risk history only on change, from history passes, and replays it as a trend', async () => {
+    const pass = () =>
+      app
+        .get(TenantContextService)
+        .runForOrganization(acme.organizationId, () =>
+          app.get(HistoryService).refreshProject(acme.projectId),
+        );
     const requirement = await createRequirement('Tracked');
+    // S8-F2: reads never write history; the history pass does, only on change.
     await risk('requirement', requirement.id);
-    await risk('requirement', requirement.id);
+    expect(await owner.riskSnapshot.count({ where: { entityId: requirement.id } })).toBe(0);
+    await pass();
+    await pass();
     ok(await assess('requirement', requirement.id, { manualLevel: 'critical' }));
+    await pass();
+    const rows = await owner.riskSnapshot.findMany({
+      where: { entityId: requirement.id },
+      orderBy: { recordedAt: 'asc' },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => Array.isArray(row.factors) && row.config !== null)).toBe(true);
 
     const history = ok<{ points: Array<{ score: number; level: string }> }>(
       await get(`${RISK}/requirement/${requirement.id}/history`),

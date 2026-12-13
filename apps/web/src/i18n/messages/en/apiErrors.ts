@@ -15,6 +15,8 @@ export const apiErrors = {
   'apiError.APPROVAL_REQUIRED': 'This action needs an approval first.',
   'apiError.TEST_CASE_NOT_APPROVED':
     'This project requires approved test cases. Not approved at their current version: {cases}.',
+  'apiError.READINESS_SNAPSHOT_FAILED':
+    'The readiness snapshot could not be captured, so the release was not published. Try again.',
   'apiError.RATE_LIMITED': 'Too many requests. Wait a moment and try again.',
   'apiError.PLAN_LIMIT_REACHED': 'Your plan limit has been reached.',
   'apiError.INTEGRATION_NOT_CONFIGURED': 'This integration is not configured.',

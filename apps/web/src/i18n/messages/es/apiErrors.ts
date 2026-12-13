@@ -18,6 +18,8 @@ export const apiErrors: Partial<Record<keyof typeof source, string>> = {
   'apiError.APPROVAL_REQUIRED': 'Esta acción necesita antes una aprobación.',
   'apiError.TEST_CASE_NOT_APPROVED':
     'Este proyecto exige casos de prueba aprobados. Sin aprobar en su versión actual: {cases}.',
+  'apiError.READINESS_SNAPSHOT_FAILED':
+    'No se pudo capturar el snapshot de preparación, así que la release no se publicó. Inténtalo de nuevo.',
   'apiError.RATE_LIMITED': 'Demasiadas peticiones. Espera un momento e inténtalo de nuevo.',
   'apiError.PLAN_LIMIT_REACHED': 'Has alcanzado el límite de tu plan.',
   'apiError.INTEGRATION_NOT_CONFIGURED': 'Esta integración no está configurada.',

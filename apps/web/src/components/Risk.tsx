@@ -435,6 +435,9 @@ function RiskHistory({ type, id }: { type: RiskEntityType; id: string }): React.
   const history = useQuery({
     queryKey: ['risk', type, id, 'history'],
     queryFn: () => riskApi.history(type, id),
+    // Written by the history worker, not by the edits on this page.
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
   const points = history.data?.points ?? [];
   return (

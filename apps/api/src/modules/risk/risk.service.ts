@@ -11,6 +11,7 @@ import {
   RiskEntityRef,
   RiskChangeSource,
   RiskConfig,
+  RiskFactor,
   RiskEntityType,
   RiskHistoryView,
   RiskLevel,
@@ -29,7 +30,7 @@ import {
   computeRisk,
   isHighRisk,
 } from '@qa-flow-hub/shared';
-import { PrismaService } from '../../database/prisma.service';
+import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { FlakyService } from '../flaky/flaky.service';
@@ -476,7 +477,6 @@ export class RiskService implements OnModuleInit {
     for (const row of workItems) build('work_item', row, casesOfWorkItem.get(row.id) ?? []);
     for (const row of testCases) build('test_case', row, [row.id]);
 
-    await this.recordSnapshots(projectId, views, now);
     const validUntil = earliestOf(
       windowBoundary(
         defects.map((defect) => defect.createdAt),
@@ -560,6 +560,7 @@ export class RiskService implements OnModuleInit {
         score: row.score,
         computedLevel: row.computedLevel as RiskLevel,
         level: row.level as RiskLevel,
+        factors: Array.isArray(row.factors) ? (row.factors as unknown as RiskFactor[]) : null,
       })),
     };
   }
@@ -596,10 +597,20 @@ export class RiskService implements OnModuleInit {
     return { projectId, days, points };
   }
 
-  /** Writes a snapshot for every item whose score or level changed since its last one. */
-  private async recordSnapshots(projectId: string, views: RiskView[], now: Date): Promise<void> {
+  /**
+   * Risk history (S8-F2): written by the history worker, never by a read. One
+   * row per item whose score or level changed since its last row, with the
+   * factors and the configuration in force; returns how many rows it wrote.
+   */
+  async recordHistory(
+    projectId: string,
+    views: RiskView[],
+    config: RiskConfig,
+    now: Date,
+    tx?: PrismaTransaction,
+  ): Promise<number> {
     const latest = new Map(
-      (await this.risk.latestSnapshots(projectId)).map((row) => [
+      (await this.risk.latestSnapshots(projectId, tx)).map((row) => [
         `${row.entityType}:${row.entityId}`,
         row,
       ]),
@@ -621,9 +632,13 @@ export class RiskService implements OnModuleInit {
         score: view.score,
         level: view.level,
         computedLevel: view.computedLevel,
+        factors: view.factors as unknown as Prisma.InputJsonValue,
       })),
+      config as unknown as Prisma.InputJsonValue,
       now,
+      tx,
     );
+    return changed.length;
   }
 
   /**

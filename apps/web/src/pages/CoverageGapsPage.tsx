@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { coverageGapsApi, environmentsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
+import { GapHistory, GapTrendCard } from '../components/History';
 import { PageHeader } from '../components/PageHeader';
 import { RiskBadge, riskEntityPath, riskLevelLabel } from '../components/Risk';
 import { useProjectPermissions } from '../components/use-project-permissions';
@@ -252,6 +253,7 @@ export function CoverageGapsPage(): React.JSX.Element {
                     </Link>
                     <br />
                     <small>{t(`risk.entity.${gap.entityType}`)}</small>
+                    <GapHistory projectId={projectId} gapId={gap.id} />
                   </td>
                   <td>{t(`coverageGaps.type.${gap.type}`)}</td>
                   <td>
@@ -283,6 +285,7 @@ export function CoverageGapsPage(): React.JSX.Element {
           </table>
         </DataState>
       </section>
+      <GapTrendCard projectId={activeProjectId} />
       <CoverageGapSettingsCard projectId={activeProjectId} />
     </>
   );

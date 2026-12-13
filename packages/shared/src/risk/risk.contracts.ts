@@ -453,6 +453,8 @@ export interface RiskSnapshotPoint {
   score: number;
   computedLevel: RiskLevel;
   level: RiskLevel;
+  /** Factors behind the score (S8-F2); null for points recorded before S8-F2. */
+  factors: RiskFactor[] | null;
 }
 
 export interface RiskHistoryView {

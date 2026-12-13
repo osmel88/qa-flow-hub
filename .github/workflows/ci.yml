@@ -108,6 +108,9 @@ jobs:
       RATE_LIMIT_MAX: '2000'
       # Every spec logs in; the credential budget is per address too.
       AUTH_RATE_LIMIT_MAX: '2000'
+      # Risk and gap history are written by the history worker (S8-F2); the
+      # specs wait for its passes, so run it every 2 s instead of every minute.
+      HISTORY_WORKER_INTERVAL_MS: '2000'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -1559,8 +1559,9 @@ The S7-F7 dashboard computes everything on read. Known limits:
 - **Query volume grows with plans and cycles:** progress is computed per plan
   and per cycle with the existing services. Fine for a handful per release; a
   batched progress query would help at scale.
-- **No history.** The report is recomputed on every read; a snapshot at
-  release time ("what did readiness say when we shipped?") would need storage.
+- **History** — resolved in S8-F2: publication stores an immutable readiness
+  snapshot in the same transaction, and open releases can be captured on
+  demand (entry 77).
 - **The printable view is the export.** There is no server-side PDF.
 
 ## 73. Risk-based testing: what the first version leaves
@@ -1581,9 +1582,9 @@ Still open:
 
 - **The current risk is computed on every read** unless
   `PROJECTIONS_ENABLED=true` (S8-F1, entry 76), which stores it per project.
-- **Snapshots are written when risk is read or edited,** not by a background
-  job. A change nobody looks at appears in the history at the next read, so
-  a point's time is when the change was observed.
+- **Snapshots written on read** — resolved in S8-F2: the history worker
+  appends a row when score or level changes, with factors and configuration.
+  A point's time is still when the worker observed the change (entry 77).
 - **Test case versions are not diffed:** any version after the first counts
   as a content change. Requirement versions are compared field by field.
 - **Any linked development artifact counts** as a change; its size or kind
@@ -1634,8 +1635,8 @@ Still open:
 - **Computed on every read** unless `PROJECTIONS_ENABLED=true` (S8-F1, entry
   76), which stores the gaps per evidence scope; acceptances and filters are
   still applied on each read.
-- **No gap history or trend:** gaps are not snapshotted, so there is no
-  "gaps over time" view and no notification when a new gap appears.
+- **Gap history and trend** — resolved in S8-F2 (gap events and a replayed
+  trend, entry 77). Still no notification when a new gap appears (S8-F5).
 - **Plans and cycles have no direct requirement link:** their scope reaches
   requirements only through their cases.
 - **Legacy runs without a stable environment:** the debt fix
@@ -1674,8 +1675,8 @@ windows. Off by default.
   in between; the worker refreshes only rows read in the last seven days.
 - **`detectedAt` of a served gap** is when the projection was computed, not
   the request time.
-- **Risk history is still written during computation** (now at each rebuild
-  instead of each read); a dedicated history job is S8-F2.
+- **Risk history during computation** — resolved in S8-F2: only the history
+  worker writes it.
 - **No metrics yet** for rebuild duration, hit ratio or backlog beyond the
   status endpoint; they belong to S8-F6.
 - **Flaky lists filtered by suite or free text,** QA metrics execution and
@@ -1685,3 +1686,35 @@ windows. Off by default.
   lease until nobody reads it for seven days; it only records `lastError`.
 - **Marks are per transaction:** a very busy project accumulates marks until
   the next worker pass; prune handles 200 projects per pass.
+
+## 77. Historical snapshots and trends: what S8-F2 leaves
+
+S8-F2 (migration `20270627100000_historical_snapshots`, ADR 0027) stores
+readiness snapshots, coverage gap events, project quality points and risk
+history written by the history worker.
+
+- **The snapshot reflects the start of the publish request.** The readiness
+  evidence is computed before the release row is locked (to keep the lock
+  short); a write that commits between that read and the commit is not in the
+  snapshot.
+- **History times are observation times** (up to one worker interval, 60 s,
+  after the write) except acceptance, revocation and expiry, which carry their
+  own time. With the worker disabled, no history is written at all.
+- **No retroactive history:** releases published before S8-F2 show "no
+  snapshot"; trends start at each project's first pass (`baseline`).
+- **Risk rows are change points on score and level only:** a factor change
+  that leaves the score and level equal is not recorded. Rows before S8-F2
+  have no factors or configuration.
+- **Coverage trend replays every event** since tracking started up to `to`;
+  fine for months of events, a periodic checkpoint would help at scale
+  (S8-F6 measurements).
+- **Quality metrics are project-wide:** no per-release or per-environment
+  quality trend.
+- **No retention policy:** history is kept indefinitely.
+- **Gap history is per item** (all families); there is no history of a gap
+  that existed only between two worker passes.
+- **Snapshots cannot be compared side by side** in the Web; each opens in the
+  printable view.
+- **Debt 76** (coarse invalidation, projection metrics) is unchanged; the
+  history worker reuses the same per-project marks, so any write makes a
+  project due.

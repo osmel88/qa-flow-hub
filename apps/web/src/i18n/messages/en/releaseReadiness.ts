@@ -1,7 +1,7 @@
 export const releaseReadiness = {
   'releaseReadiness.title': 'Release readiness',
   'releaseReadiness.description':
-    'Derived on every visit from quality gates, runs, plans, cycles, defects, requirement coverage, flaky tests and exploratory sessions. Nothing is stored.',
+    'Derived on every visit from quality gates, runs, plans, cycles, defects, coverage gaps, risk, flaky tests and exploratory sessions. Publishing the release stores a snapshot.',
   'releaseReadiness.printable': 'Printable readiness report',
   'releaseReadiness.printTitle': 'Readiness report',
   'releaseReadiness.project': 'Project',

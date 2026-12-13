@@ -417,6 +417,23 @@ Coverage gaps, risk, flaky and readiness keep their own permissions whether
 they are served live or from a projection. Another organization or a hidden
 project answers 404.
 
+## Historical snapshots & trends (S8-F2)
+
+| Action                                                                           | Permission        |
+| -------------------------------------------------------------------------------- | ----------------- |
+| List and view readiness snapshots (`GET /releases/:id/readiness/snapshots…`)     | `analytics.read`  |
+| Printable frozen snapshot (`/print/releases/:id/readiness?snapshot=…`)           | `analytics.read`  |
+| Capture a snapshot of an open release (`POST /releases/:id/readiness/snapshots`) | `releases.manage` |
+| Publish a release (`POST /releases/:id/release`, captures its snapshot)          | `releases.manage` |
+| Coverage gap trend (`GET /projects/:id/coverage-gaps/trend`)                     | `analytics.read`  |
+| Coverage gap history (`GET /projects/:id/coverage-gaps/:gapId/history`)          | `analytics.read`  |
+| Quality trend (`GET /projects/:id/quality-trend`)                                | `analytics.read`  |
+
+There is no API to edit or delete history: snapshots, gap events, quality
+points and risk rows are append-only for the app role. Snapshot capture and
+gap acceptance, revocation and expiry are audited. Another organization or a
+hidden project answers 404.
+
 ## Test case review & approval (S7-F10)
 
 | Action                                                        | Permission            |

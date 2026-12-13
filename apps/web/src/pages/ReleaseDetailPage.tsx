@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router-dom';
 import { buildsApi, releasesApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
+import { ReadinessSnapshots } from '../components/History';
 import { ReleaseReadinessSection } from '../components/ReleaseReadiness';
 import { humanize, toneFor } from '../components/status';
 import { useProjectPermissions } from '../components/use-project-permissions';
@@ -132,6 +133,11 @@ export function ReleaseDetailPage(): React.JSX.Element {
           )}
 
           {can('analytics.read') && <ReleaseReadinessSection releaseId={release.id} />}
+          {can('analytics.read') && (
+            <section className="card" aria-label={t('history.snapshots.title')}>
+              <ReadinessSnapshots releaseId={release.id} canCapture={can('releases.manage')} />
+            </section>
+          )}
 
           <section className="card" aria-labelledby="release-kpis">
             <h2 id="release-kpis">{t('releaseDetail.releaseHealth')}</h2>

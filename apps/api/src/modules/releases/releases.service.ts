@@ -157,7 +157,11 @@ export class ReleasesService {
    * The status is re-read under `FOR UPDATE`, so two concurrent transitions of
    * the same release have exactly one winner and the loser gets a 409.
    */
-  async transition(id: string, target: ReleaseTarget): Promise<ReleaseView> {
+  async transition(
+    id: string,
+    target: ReleaseTarget,
+    beforeCommit?: (tx: PrismaTransaction, previous: ReleaseStatus) => Promise<void>,
+  ): Promise<ReleaseView> {
     const current = await this.require(id);
 
     await this.prisma.runInTransaction(async (tx) => {
@@ -192,6 +196,8 @@ export class ReleasesService {
         },
         tx,
       );
+      // S8-F2: the readiness snapshot of a publication commits with it or not at all.
+      if (beforeCommit !== undefined) await beforeCommit(tx, locked.status);
     });
 
     return this.get(id);

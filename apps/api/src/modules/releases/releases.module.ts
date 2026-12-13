@@ -18,6 +18,8 @@ import { ReleaseApprovalsService } from './release-approvals.service';
 import { ReleaseReadinessController } from './release-readiness.controller';
 import { ReleaseReadinessRepository } from './release-readiness.repository';
 import { ReleaseReadinessService } from './release-readiness.service';
+import { ReleaseReadinessSnapshotsRepository } from './release-readiness-snapshots.repository';
+import { ReleaseReadinessSnapshotsService } from './release-readiness-snapshots.service';
 import { ReleasePipelineService } from './release-pipeline.service';
 import { ReleasesController } from './releases.controller';
 import { ReleasesRepository } from './releases.repository';
@@ -46,6 +48,8 @@ import { ReleasesService } from './releases.service';
     ReleasesService,
     ReleaseReadinessService,
     ReleaseReadinessRepository,
+    ReleaseReadinessSnapshotsService,
+    ReleaseReadinessSnapshotsRepository,
     ReleasesRepository,
     ReleasePipelineService,
     QualityGatesService,

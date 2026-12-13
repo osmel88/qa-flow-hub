@@ -124,6 +124,12 @@ export function TestCycleDetailPage(): React.JSX.Element {
               <li>
                 {t('testCycleDetail.dates')} {data.startDate ?? '—'} → {data.endDate ?? '—'}
               </li>
+              <li data-testid="readiness-required">
+                {t('testCycleDetail.readinessFact')}{' '}
+                {data.readinessRequired
+                  ? t('testCycleDetail.readinessRequiredYes')
+                  : t('testCycleDetail.readinessRequiredNo')}
+              </li>
             </ul>
             {can('testruns.manage') && (
               <p>
@@ -172,6 +178,21 @@ export function TestCycleDetailPage(): React.JSX.Element {
               >
                 {t('testCycleDetail.saveCycleDescription')}
               </Button>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={data.readinessRequired}
+                  disabled={mutate.isPending}
+                  onChange={(event) => {
+                    const readinessRequired = event.target.checked;
+                    mutate.mutate(() =>
+                      testCyclesApi.update(data.id, { readinessRequired, version: data.version }),
+                    );
+                  }}
+                />
+                {t('testCycleDetail.readinessRequired')}
+              </label>
+              <p className="muted">{t('testCycleDetail.readinessRequiredHelp')}</p>
             </section>
           )}
           <section className="card" aria-labelledby="cycle-runs">

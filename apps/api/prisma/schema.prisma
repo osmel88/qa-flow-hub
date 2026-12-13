@@ -373,6 +373,7 @@ model User {
   flakyMarks               TestCaseFlakyMark[]      @relation("TestCaseFlakyMarkAuthor")
   riskAssessments          RiskAssessment[]         @relation("RiskAssessmentAuthor")
   riskSettings             RiskSetting[]            @relation("RiskSettingAuthor")
+  qualitySettings          ProjectQualitySetting[]  @relation("QualitySettingAuthor")
   workItemTestCases        WorkItemTestCase[]       @relation("WorkItemTestCaseAuthor")
   testCaseReviewsSubmitted TestCaseReview[]         @relation("TestCaseReviewSubmitter")
   testCaseReviewSeats      TestCaseReviewReviewer[] @relation("TestCaseReviewReviewer")
@@ -550,6 +551,7 @@ model Organization {
   flakyMarks          TestCaseFlakyMark[]
   riskAssessments     RiskAssessment[]
   riskSettings        RiskSetting[]
+  qualitySettings     ProjectQualitySetting[]
   riskSnapshots       RiskSnapshot[]
   workItemTestCases   WorkItemTestCase[]
   readinessSnapshots  ReleaseReadinessSnapshot[]
@@ -689,6 +691,7 @@ model Project {
   flakyMarks          TestCaseFlakyMark[]
   riskAssessments     RiskAssessment[]
   riskSettings        RiskSetting?
+  qualitySetting      ProjectQualitySetting?
   riskSnapshots       RiskSnapshot[]
   testCaseReviews     TestCaseReview[]
   readinessSnapshots  ReleaseReadinessSnapshot[]
@@ -2268,31 +2271,33 @@ model ReleaseApproval {
 
 /// A test plan (S7-F1): the planning layer above suites and runs.
 model TestPlan {
-  id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  projectId      String
-  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  name           String
-  description    String?
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId         String
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name              String
+  description       String?
   /// draft, active, completed, cancelled or archived (CHECK).
-  status         String       @default("draft")
-  ownerId        String?
-  owner          User?        @relation("TestPlanOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  releaseId      String?
-  release        Release?     @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
-  startDate      DateTime?    @db.Date
-  endDate        DateTime?    @db.Date
+  status            String       @default("draft")
+  ownerId           String?
+  owner             User?        @relation("TestPlanOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  releaseId         String?
+  release           Release?     @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
+  startDate         DateTime?    @db.Date
+  endDate           DateTime?    @db.Date
   /// 0 while the scope is live; the frozen snapshot version afterwards.
-  scopeVersion   Int          @default(0)
-  frozenAt       DateTime?
-  startedAt      DateTime?
-  completedAt    DateTime?
-  archivedAt     DateTime?
-  version        Int          @default(1)
-  createdById    String?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  scopeVersion      Int          @default(0)
+  /// S8-F3: an incomplete required plan blocks release readiness; optional ones warn.
+  readinessRequired Boolean      @default(false)
+  frozenAt          DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  archivedAt        DateTime?
+  version           Int          @default(1)
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   environments TestPlanEnvironment[]
   suites       TestPlanSuite[]
@@ -2392,35 +2397,37 @@ model TestPlanScopeItem {
 
 /// A planned execution inside a test plan (S7-F2).
 model TestCycle {
-  id               String       @id @default(cuid())
-  organizationId   String
-  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  projectId        String
-  project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  testPlanId       String
-  testPlan         TestPlan     @relation(fields: [testPlanId, projectId], references: [id, projectId], onDelete: Cascade)
-  name             String
-  description      String?
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId         String
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  testPlanId        String
+  testPlan          TestPlan     @relation(fields: [testPlanId, projectId], references: [id, projectId], onDelete: Cascade)
+  name              String
+  description       String?
   /// planned, active, completed, cancelled or archived (CHECK).
-  status           String       @default("planned")
-  ownerId          String?
-  owner            User?        @relation("TestCycleOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  environmentId    String?
-  environment      Environment? @relation(fields: [environmentId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
-  releaseId        String?
-  release          Release?     @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
-  startDate        DateTime?    @db.Date
-  endDate          DateTime?    @db.Date
-  frozenAt         DateTime?
+  status            String       @default("planned")
+  ownerId           String?
+  owner             User?        @relation("TestCycleOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  environmentId     String?
+  environment       Environment? @relation(fields: [environmentId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
+  releaseId         String?
+  release           Release?     @relation(fields: [releaseId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
+  startDate         DateTime?    @db.Date
+  endDate           DateTime?    @db.Date
+  frozenAt          DateTime?
   /// The plan scope version copied at start (0 = the plan's live scope).
-  planScopeVersion Int?
-  startedAt        DateTime?
-  completedAt      DateTime?
-  archivedAt       DateTime?
-  version          Int          @default(1)
-  createdById      String?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  planScopeVersion  Int?
+  /// S8-F3: only required cycles block release readiness; optional ones warn.
+  readinessRequired Boolean      @default(true)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  archivedAt        DateTime?
+  version           Int          @default(1)
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   runs       TestCycleRun[]
   scopeItems TestCycleScopeItem[]
@@ -2997,4 +3004,24 @@ model ProjectHistoryState {
 
   @@index([organizationId])
   @@map("project_history_states")
+}
+
+/// S8-F3: per-project readiness, flaky and QA metrics settings (ADR 0028).
+model ProjectQualitySetting {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String   @unique
+  /// Validated by `projectQualityConfigSchema`; read with `readQualityConfig`.
+  config         Json
+  version        Int      @default(1)
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  updatedBy    User?        @relation("QualitySettingAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@map("project_quality_settings")
 }

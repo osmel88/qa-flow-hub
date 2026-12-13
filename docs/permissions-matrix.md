@@ -434,6 +434,18 @@ points and risk rows are append-only for the app role. Snapshot capture and
 gap acceptance, revocation and expiry are audited. Another organization or a
 hidden project answers 404.
 
+## Project quality configuration (S8-F3)
+
+| Action                                                                   | Permission        |
+| ------------------------------------------------------------------------ | ----------------- |
+| View the configuration (`GET /projects/:id/quality-settings`)            | `analytics.read`  |
+| Change it (`PUT /projects/:id/quality-settings`, 409 on a stale version) | `risk.manage`     |
+| Mark a plan or cycle as required for readiness (`readinessRequired`)     | `testruns.create` |
+
+Every change is audited with the version and the before/after configuration.
+Another organization or a hidden project answers 404, a project-level revoke 403. A gate environment of another project is rejected (400). The app role
+cannot delete the row.
+
 ## Test case review & approval (S7-F10)
 
 | Action                                                        | Permission            |
@@ -471,6 +483,7 @@ permissions and additionally refuse unapproved cases (409
 | Review policy (`/test-case-review-settings`)             | `test_design.read` | `test_design.manage` | yes, before and after  |
 | Coverage gap settings (`…/coverage-gaps/settings`)       | `analytics.read`   | `risk.manage`        | yes, before and after  |
 | Coverage gap acceptances (`…/coverage-gaps/acceptances`) | `analytics.read`   | `risk.manage`        | yes, create and revoke |
+| Quality configuration (`/projects/:id/quality-settings`) | `analytics.read`   | `risk.manage`        | yes, before and after  |
 
 A project without a settings row uses the documented defaults, which keep the
 behaviour from before each setting existed. The app role cannot delete

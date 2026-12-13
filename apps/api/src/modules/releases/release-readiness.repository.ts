@@ -21,7 +21,7 @@ export class ReleaseReadinessRepository extends TenantAwareRepository {
     return tx.testPlan.findMany({
       where: this.scope({ projectId, releaseId, archivedAt: null }),
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true },
+      select: { id: true, readinessRequired: true },
     });
   }
 
@@ -29,7 +29,7 @@ export class ReleaseReadinessRepository extends TenantAwareRepository {
     return tx.testCycle.findMany({
       where: this.scope({ projectId, releaseId, archivedAt: null }),
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true },
+      select: { id: true, readinessRequired: true },
     });
   }
 

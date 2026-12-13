@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { FlakyModule } from '../flaky/flaky.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { QualitySettingsModule } from '../quality-settings/quality-settings.module';
 import { TestPlansModule } from '../test-plans/test-plans.module';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsRepository } from './analytics.repository';
@@ -13,7 +14,7 @@ import { QaMetricsRepository } from './qa-metrics.repository';
 import { QaMetricsService } from './qa-metrics.service';
 
 @Module({
-  imports: [ProjectsModule, TestPlansModule, FlakyModule],
+  imports: [QualitySettingsModule, ProjectsModule, TestPlansModule, FlakyModule],
   controllers: [DashboardController, AnalyticsController, QaMetricsController],
   providers: [
     DashboardService,

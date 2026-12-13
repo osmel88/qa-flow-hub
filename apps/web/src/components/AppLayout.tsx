@@ -43,6 +43,7 @@ const NAV: ReadonlyArray<{ to: string; label: MessageKey }> = [
   { to: '/project-access', label: 'nav.projectAccess' },
   { to: '/api-keys', label: 'nav.apiKeys' },
   { to: '/settings/integrations', label: 'nav.integrations' },
+  { to: '/settings/quality', label: 'nav.qualitySettings' },
   { to: '/billing', label: 'nav.billing' },
   { to: '/notifications', label: 'nav.notifications' },
   { to: '/profile', label: 'nav.profile' },

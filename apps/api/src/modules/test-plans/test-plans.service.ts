@@ -90,6 +90,7 @@ export class TestPlansService {
             releaseId: input.releaseId ?? null,
             startDate: toDate(input.startDate),
             endDate: toDate(input.endDate),
+            readinessRequired: input.readinessRequired ?? false,
             createdById: userId,
           },
           tx,
@@ -155,6 +156,9 @@ export class TestPlansService {
             ...(input.releaseId === undefined ? {} : { releaseId: input.releaseId }),
             ...(input.startDate === undefined ? {} : { startDate: toDate(input.startDate) }),
             ...(input.endDate === undefined ? {} : { endDate: toDate(input.endDate) }),
+            ...(input.readinessRequired === undefined
+              ? {}
+              : { readinessRequired: input.readinessRequired }),
           },
           tx,
         );
@@ -478,6 +482,7 @@ export class TestPlansService {
         frozenAt: row.frozenAt?.toISOString() ?? null,
         caseCount,
       },
+      readinessRequired: row.readinessRequired,
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

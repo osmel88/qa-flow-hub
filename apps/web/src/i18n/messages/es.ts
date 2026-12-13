@@ -47,6 +47,7 @@ const core: Record<keyof typeof enCore, string> = {
   'nav.risk': 'Riesgo',
   'nav.coverageGaps': 'Huecos de cobertura',
   'nav.qaMetrics': 'Métricas de QA',
+  'nav.qualitySettings': 'Configuración de calidad',
   'nav.defects': 'Defectos',
   'nav.traceability': 'Trazabilidad',
   'nav.customization': 'Personalización',

@@ -251,6 +251,8 @@ import type {
   RiskSettingsView,
   RiskTrendView,
   UpdateRiskConfigInput,
+  ProjectQualitySettingsView,
+  UpdateProjectQualitySettingsInput,
   LinkedTestCaseView,
   WorkItemTestCaseLinkResult,
   ScopeRiskView,
@@ -1209,6 +1211,17 @@ export const testCaseReviewsApi = {
     ),
   updateSettings: (body: TestCaseReviewSettingsInput) =>
     apiFetch<TestCaseReviewSettingsView>('/test-case-review-settings', { method: 'PUT', body }),
+};
+
+/** Project quality configuration (S8-F3). */
+export const qualitySettingsApi = {
+  get: (projectId: string) =>
+    apiFetch<ProjectQualitySettingsView>(`/projects/${projectId}/quality-settings`),
+  update: (projectId: string, body: UpdateProjectQualitySettingsInput) =>
+    apiFetch<ProjectQualitySettingsView>(`/projects/${projectId}/quality-settings`, {
+      method: 'PUT',
+      body,
+    }),
 };
 
 export const coverageGapsApi = {

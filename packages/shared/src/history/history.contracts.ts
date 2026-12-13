@@ -11,6 +11,7 @@ import type {
   ReadinessDecision,
   ReleaseReadinessView,
 } from '../releases/release-readiness.contracts.js';
+import type { QualityConfigInForce } from '../quality-settings/quality-settings.contracts.js';
 import type { RiskConfig, RiskLevel } from '../risk/risk.contracts.js';
 import type { TestCaseReviewPolicy } from '../test-design/test-case-review.contracts.js';
 
@@ -112,12 +113,17 @@ export function rangeBuckets(
 export const READINESS_SNAPSHOT_TRIGGERS = ['released', 'manual'] as const;
 export type ReadinessSnapshotTrigger = (typeof READINESS_SNAPSHOT_TRIGGERS)[number];
 
-/** Version of the stored `view` + `settings` shape. Bump on a breaking change. */
-export const READINESS_SNAPSHOT_SCHEMA_VERSION = 1;
+/**
+ * Version of the stored `view` + `settings` shape. Bump on a breaking change.
+ * 2 (S8-F3): adds `view.configuration` and `settings.quality`.
+ */
+export const READINESS_SNAPSHOT_SCHEMA_VERSION = 2;
 
 /** The configuration the decision was taken with. */
 export interface ReadinessSnapshotSettings {
   thresholds: { minVerdicts: number; maxFailedRate: number };
+  /** Project quality settings in force (S8-F3); absent in schema 1 snapshots. */
+  quality?: QualityConfigInForce;
   coverageGaps: CoverageGapSettings;
   risk: RiskConfig;
   review: Pick<TestCaseReviewPolicy, 'reviewRequired' | 'approvalMode' | 'requiredApprovals'>;
@@ -176,6 +182,7 @@ export function readSnapshotView(
       warnings: asArray(view['warnings']),
       metrics,
       thresholds: asObject(view['thresholds']),
+      configuration: view['configuration'] ?? null,
     } as unknown as ReleaseReadinessView,
     compatible: schemaVersion <= READINESS_SNAPSHOT_SCHEMA_VERSION,
   };
@@ -430,6 +437,8 @@ export interface ProjectQualityMetrics {
 }
 
 export interface QualitySettingsInForce {
+  /** Project quality settings (S8-F3); absent in points recorded before it. */
+  quality?: QualityConfigInForce;
   coverageGaps: CoverageGapSettings;
   risk: RiskConfig;
   review: Pick<TestCaseReviewPolicy, 'reviewRequired' | 'approvalMode' | 'requiredApprovals'>;

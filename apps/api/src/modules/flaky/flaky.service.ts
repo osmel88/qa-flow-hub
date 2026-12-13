@@ -1,16 +1,12 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import {
-  FLAKY_FAILING_TAIL,
-  FLAKY_MIN_EXECUTIONS,
-  FLAKY_MIN_FLIPS,
-  FLAKY_MIN_FLIP_RATE,
   FLAKY_STATUSES,
-  FLAKY_WINDOW,
   FlakyDetailQuery,
   FlakyHistoryEntry,
   FlakyMarkRef,
   FlakyMarkState,
+  FlakyRules,
   FlakySource,
   FlakyStatus,
   FlakyTestDetailView,
@@ -28,6 +24,7 @@ import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { filtersOf, scopeKeyOf } from '../projections/projection-freshness';
 import { ProjectionsService } from '../projections/projections.service';
+import { QualitySettingsService } from '../quality-settings/quality-settings.service';
 import { FlakyRepository, SampleRow } from './flaky.repository';
 
 type CaseRow = NonNullable<Awaited<ReturnType<FlakyRepository['findCase']>>>;
@@ -48,7 +45,13 @@ export class FlakyService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly projections: ProjectionsService,
+    private readonly quality: QualitySettingsService,
   ) {}
+
+  /** The project's classifier rules (S8-F3); the defaults are the S7-F6 constants. */
+  async rulesOf(projectId: string): Promise<FlakyRules> {
+    return (await this.quality.inForce(projectId)).config.flaky;
+  }
 
   onModuleInit(): void {
     this.projections.register('flaky', async (projectId, scopeKey) => ({
@@ -128,7 +131,8 @@ export class FlakyService implements OnModuleInit {
     caseIds?: readonly string[],
   ): Promise<FlakyTestView[]> {
     const only = caseIds === undefined ? null : new Set(caseIds);
-    const samples = await this.flaky.samples(projectId, source);
+    const rules = await this.rulesOf(projectId);
+    const samples = await this.flaky.samples(projectId, source, rules.window);
     const byCase = new Map<string, SampleRow[]>();
     for (const sample of samples) {
       if (only !== null && !only.has(sample.testCaseId)) continue;
@@ -141,26 +145,21 @@ export class FlakyService implements OnModuleInit {
       this.flaky.currentMarks(projectId, ids),
     ]);
     return cases.map((testCase) =>
-      toView(testCase, byCase.get(testCase.id) ?? [], marks.get(testCase.id) ?? null),
+      toView(testCase, byCase.get(testCase.id) ?? [], marks.get(testCase.id) ?? null, rules),
     );
   }
 
   async get(testCaseId: string, query: FlakyDetailQuery): Promise<FlakyTestDetailView> {
     const testCase = await this.requireCase(testCaseId);
+    const rules = await this.rulesOf(testCase.projectId);
     const [samples, marks] = await Promise.all([
-      this.flaky.samples(testCase.projectId, query.source, testCase.id),
+      this.flaky.samples(testCase.projectId, query.source, rules.window, testCase.id),
       this.flaky.marks(testCase.id),
     ]);
-    const view = toView(testCase, samples, marks[0] ?? null);
+    const view = toView(testCase, samples, marks[0] ?? null, rules);
     return {
       ...view,
-      rules: {
-        window: FLAKY_WINDOW,
-        minExecutions: FLAKY_MIN_EXECUTIONS,
-        minFlips: FLAKY_MIN_FLIPS,
-        minFlipRate: FLAKY_MIN_FLIP_RATE,
-        failingTail: FLAKY_FAILING_TAIL,
-      },
+      rules,
       history: history(samples),
       marks: marks.map(toMark),
     };
@@ -216,8 +215,13 @@ function toMark(row: MarkRow): FlakyMarkRef {
   };
 }
 
-function toView(testCase: CaseRow, samples: SampleRow[], mark: MarkRow | null): FlakyTestView {
-  const analysis = analyzeFlakiness(samples);
+function toView(
+  testCase: CaseRow,
+  samples: SampleRow[],
+  mark: MarkRow | null,
+  rules: FlakyRules,
+): FlakyTestView {
+  const analysis = analyzeFlakiness(samples, rules);
   const current = mark === null ? null : toMark(mark);
   const effective = effectiveFlakyStatus(analysis, current);
   const automated = samples.filter((sample) => sample.automated).length;

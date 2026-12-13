@@ -18,6 +18,12 @@ export const testPlanDetail = {
   'testPlanDetail.plan': 'plan',
   'testPlanDetail.refreshFrozenScope': 'Refresh frozen scope',
   'testPlanDetail.edit': 'Edit',
+  'testPlanDetail.readinessRequired': 'Required for release readiness',
+  'testPlanDetail.readinessRequiredHelp':
+    'When checked, an unfinished plan blocks the readiness of its release (NO-GO); otherwise it is only a warning.',
+  'testPlanDetail.readinessFact': 'Release readiness:',
+  'testPlanDetail.readinessRequiredYes': 'required (blocks while unfinished)',
+  'testPlanDetail.readinessRequiredNo': 'optional (warns while unfinished)',
   'testPlanDetail.planDescription': 'Plan description',
   'testPlanDetail.saveDescription': 'Save description',
   'testPlanDetail.addSuiteToPlan': 'Add suite to plan',

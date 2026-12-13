@@ -90,6 +90,8 @@ export const createTestPlanSchema = z
     testCaseIds: ids(1000).default([]),
     startDate: isoDate.nullish(),
     endDate: isoDate.nullish(),
+    /** S8-F3: an incomplete required plan blocks release readiness (default: optional). */
+    readinessRequired: z.boolean().optional(),
   })
   .refine(datesInOrder, DATE_ORDER);
 export type CreateTestPlanInput = z.infer<typeof createTestPlanSchema>;
@@ -106,6 +108,7 @@ export const updateTestPlanSchema = z
     testCaseIds: ids(1000).optional(),
     startDate: isoDate.nullish(),
     endDate: isoDate.nullish(),
+    readinessRequired: z.boolean().optional(),
     version: z.number().int().min(1).optional(),
   })
   .refine((value) => Object.keys(value).some((key) => key !== 'version'), 'Nothing to update')
@@ -143,6 +146,8 @@ export interface TestPlanView {
   startDate: string | null;
   endDate: string | null;
   scope: { frozen: boolean; version: number; frozenAt: string | null; caseCount: number };
+  /** S8-F3: whether an incomplete plan blocks release readiness. */
+  readinessRequired: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;

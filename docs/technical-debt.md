@@ -1421,7 +1421,9 @@ caller's own tenant, never of another one.
   `PROJECTIONS_ENABLED=true`: the views per source are stored and refreshed
   by the projections worker (entry 76). Lists filtered by suite or text are
   still computed live, and filtering and sorting still happen in memory.
-- **The rules are global constants**, not configurable per project.
+- **The rules are global constants** — resolved in S8-F3: window, minimum
+  results, flips, flip rate and failing tail are per-project settings
+  (entry 78).
 - **Retries inside one run count as separate results**; a JUnit report that
   already folds retries into one outcome hides that flakiness.
 - **Marks have no optimistic locking**: two people marking at once both
@@ -1488,8 +1490,9 @@ The S7-F7 dashboard computes everything on read. Known limits:
 - **Flaky scope.** Flaky counts follow the S7-F6 window per case and ignore the
   period and the run filters; flaky evolution uses the detected status only
   (manual marks are not replayed in time).
-- **Fixed thresholds.** The minimum of 5 verdicts for rates and 20 executed
-  cases for defect density are global constants, not configurable per project.
+- **Fixed thresholds** — resolved in S8-F3: the minimum verdicts for rates,
+  the minimum executed cases for defect density and the default period are
+  per-project settings (entry 78).
 - **Charts.** The trend and the flaky evolution are tables plus the existing
   dependency-free bar list; there is no line chart for them yet.
 
@@ -1545,15 +1548,14 @@ The S7-F7 dashboard computes everything on read. Known limits:
 
 - **Coverage comes from coverage gaps** since the S7-F11 debt fix (entry 75);
   the original requirement rules described in S7-F8 were replaced.
-- **Thresholds are global constants** (`READINESS_MIN_VERDICTS = 5`,
-  `READINESS_MAX_FAILED_RATE = 10`). Per-project or per-release thresholds
-  would need a setting and a migration.
-- **No "required" plans or cycles.** Every release cycle still `planned` or
-  `active` blocks; every plan still `draft` or `active` only warns. The model
-  has no flag to mark which ones are mandatory.
-- **Gates are evaluated for the default environment only**
-  (`QualityGatesService.evaluate(releaseId, {})`). Per-environment readiness
-  is not shown.
+- **Thresholds are global constants** — resolved in S8-F3: per-project
+  minimum verdicts, maximum failed rate and rule severities (entry 78).
+  Per-release thresholds do not exist.
+- **No "required" plans or cycles** — resolved in S8-F3: `readinessRequired`
+  on plans (default `false`) and cycles (default `true`).
+- **Gates are evaluated for the default environment only** — resolved in
+  S8-F3: one configurable gate environment per project; readiness for several
+  environments at once is not shown (entry 78).
 - **Only bug findings without a defect count as open findings.** Notes,
   questions and ideas from exploratory sessions do not affect the decision.
 - **Query volume grows with plans and cycles:** progress is computed per plan
@@ -1718,3 +1720,26 @@ history written by the history worker.
 - **Debt 76** (coarse invalidation, projection metrics) is unchanged; the
   history worker reuses the same per-project marks, so any write makes a
   project due.
+
+## 78. Project quality configuration: what S8-F3 leaves
+
+S8-F3 (migration `20270704100000_project_quality_settings`, ADR 0028) moves
+the readiness, flaky and QA metrics constants into one versioned row per
+project.
+
+- **One gate environment per project**, not per release: readiness cannot
+  show several environments side by side.
+- **Blockers cannot be relaxed** by design (failed required gate, open
+  blocker/critical defect, failed rate, required plans/cycles, critical
+  coverage gaps); only the ten warning rules are configurable.
+- **No per-release overrides** and no configuration templates shared between
+  projects (an organization-level default would need S8-F4).
+- **Changing the configuration does not re-decide the past:** snapshots keep
+  their settings, but live views (QA metrics period, flaky status) are always
+  computed with the current version; there is no "view as of version N".
+- **Coverage gap, risk and review settings stay in their own tables** with
+  their own versions and audit; a snapshot stores each one, but there is no
+  single version number for all of them.
+- **The flaky window is applied in SQL per request**; projections (S8-F1)
+  are invalidated on any settings write, as for any write (debt 76).
+- **Snapshots before S8-F3** (schema 1) show "configuration not recorded".

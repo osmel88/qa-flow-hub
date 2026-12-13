@@ -1,9 +1,4 @@
-import {
-  DEFECT_SEVERITIES,
-  FLAKY_STATUSES,
-  QA_METRICS_MIN_EXECUTED_FOR_DENSITY,
-  QA_METRICS_MIN_VERDICTS,
-} from '@qa-flow-hub/shared';
+import { DEFECT_SEVERITIES, FLAKY_STATUSES } from '@qa-flow-hub/shared';
 import type { QaMetricsProgressRow, QaMetricsView } from '@qa-flow-hub/shared';
 import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -194,7 +189,7 @@ export function QaMetricsPage(): React.JSX.Element {
 function Metrics({ view }: { view: QaMetricsView }): React.JSX.Element {
   const { execution, rates, defects, flaky, exploratory } = view;
   const rateDetail = rates.insufficientData
-    ? t('qaMetrics.notEnoughVerdicts', { min: QA_METRICS_MIN_VERDICTS })
+    ? t('qaMetrics.notEnoughVerdicts', { min: view.settings.minVerdicts })
     : t('qaMetrics.verdicts', { count: execution.verdicts });
   const rate = (value: number | null) =>
     rates.insufficientData ? t('qaMetrics.notEnoughData') : formatPercent(value);
@@ -286,7 +281,9 @@ function Metrics({ view }: { view: QaMetricsView }): React.JSX.Element {
               }
               detail={
                 defects.density === null
-                  ? t('qaMetrics.densityNeedsData', { min: QA_METRICS_MIN_EXECUTED_FOR_DENSITY })
+                  ? t('qaMetrics.densityNeedsData', {
+                      min: view.settings.minExecutedForDensity,
+                    })
                   : t('qaMetrics.defectDensityDetail')
               }
             />

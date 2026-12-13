@@ -7,15 +7,15 @@ are global constants. Stage 8 makes those answers cheap, historical,
 configurable, visible across projects and actionable, and gives the platform
 the operational tooling to prove it.
 
-**Status:** approved (`9e26dae`). S8-F1 and S8-F2 implemented; S8-F3 not
+**Status:** approved (`9e26dae`). S8-F1, S8-F2 and S8-F3 implemented; S8-F4 not
 started, awaiting approval.
 
 | Phase | Status                       |
 | ----- | ---------------------------- |
 | S8-F1 | implemented (see As built)   |
 | S8-F2 | implemented (see As built)   |
-| S8-F3 | not started — needs approval |
-| S8-F4 | not started                  |
+| S8-F3 | implemented (see As built)   |
+| S8-F4 | not started — needs approval |
 | S8-F5 | not started                  |
 | S8-F6 | not started                  |
 
@@ -423,6 +423,50 @@ marks projections dirty (S8-F1).
 67 (flaky rules are global constants), 70 (fixed QA metrics thresholds), 72
 (global readiness thresholds, no required plans/cycles, gates on the default
 environment only).
+
+### As built
+
+- **Migration** `20270704100000_project_quality_settings`: table
+  `project_quality_settings` (`config` JSONB, `version`, `updatedById`,
+  timestamps; unique `projectId`; RLS by `organizationId`; the app role cannot
+  delete; S8-F1 dirty-mark trigger) and `test_plans.readinessRequired`
+  (default `false`) / `test_cycles.readinessRequired` (default `true`). No
+  backfill: no row = defaults = version 0.
+- **One source of truth** (`ProjectQualityConfig` in
+  `packages/shared/src/quality-settings`): `readiness` (`minVerdicts`,
+  `maxFailedRate`, `gateEnvironmentId`, `severities`), `flaky` (`window`,
+  `minExecutions`, `minFlips`, `minFlipRate`, `failingTail`) and `qaMetrics`
+  (`minVerdicts`, `minExecutedForDensity`, `defaultWindowDays`). Ranges and
+  cross-field rules live in one Zod schema used by the API and the Web form.
+  Risk, coverage gap and review settings keep their tables and are shown on
+  the same page (no parallel model).
+- **Beyond the roadmap:** readiness rule severities. Ten warning rules
+  (`required_gate_pending`, `optional_gate_failed`, `high_defects_open`,
+  `defects_reopened`, `tests_failed`, `tests_blocked`, `executions_pending`,
+  `flaky_tests`, `exploratory_incomplete`, `findings_open`) can be raised to
+  blockers; blockers can never be lowered. QA metrics also gained the default
+  period (30 days), also used as the quality-trend execution window.
+- **API:** `GET/PUT /projects/:projectId/quality-settings` (read
+  `analytics.read`, change `risk.manage`; `PUT` carries the `version` read and
+  answers 409 when stale). Plan/cycle create and edit accept
+  `readinessRequired` (`testruns.create`, audited like any edit).
+- **Integration:** `decideReadiness(facts, settings)`,
+  `analyzeFlakiness(samples, rules)`, `sampledRates(kpis, min)`,
+  `defectDensity(defects, executed, min)` and
+  `resolveAnalyticsPeriod(query, now, days)` take settings with the old
+  constants as defaults. Readiness evaluates gates for the configured
+  environment; an archived/deleted one is the blocker
+  `gate_environment_unavailable`. The readiness view, QA metrics and the
+  flaky detail report the settings and version used.
+- **Snapshots:** readiness snapshots are schema version 2 and store
+  `settings.quality` (version + full config) and `view.configuration`; later
+  changes never touch them. Quality points (S8-F2) include the configuration
+  in their fingerprint, so a change starts a new point.
+- **Web:** _Quality configuration_ page (`/settings/quality`, EN/ES) with
+  value, default, description and range per option; read-only without
+  `risk.manage`. Plan and cycle pages show and toggle "Required for release
+  readiness".
+- ADR 0028, course chapter 83, debt entry 78.
 
 ---
 

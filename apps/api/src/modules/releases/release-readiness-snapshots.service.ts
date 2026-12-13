@@ -23,6 +23,7 @@ import {
 } from '../../errors';
 import { AuditService } from '../audit/audit.service';
 import { CoverageGapsService } from '../coverage-gaps/coverage-gaps.service';
+import { QualitySettingsService } from '../quality-settings/quality-settings.service';
 import { RiskService } from '../risk/risk.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { ReleaseReadinessService } from './release-readiness.service';
@@ -57,6 +58,7 @@ export class ReleaseReadinessSnapshotsService {
     private readonly reviewPolicy: TestCaseReviewPolicyService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly quality: QualitySettingsService,
   ) {}
 
   /** `POST /releases/:id/release`: publish with its `released` snapshot, atomically. */
@@ -124,7 +126,8 @@ export class ReleaseReadinessSnapshotsService {
   private async evidence(releaseId: string, projectId: string): Promise<Evidence> {
     try {
       const view = await this.readiness.get(releaseId);
-      const [coverageGaps, risk, policy] = await Promise.all([
+      const [quality, coverageGaps, risk, policy] = await Promise.all([
+        this.quality.inForce(projectId),
         this.coverageGaps.settingsInForce(projectId),
         this.risk.configOf(projectId),
         this.reviewPolicy.policy(projectId),
@@ -133,6 +136,7 @@ export class ReleaseReadinessSnapshotsService {
         view,
         settings: {
           thresholds: view.thresholds,
+          quality,
           coverageGaps,
           risk,
           review: {

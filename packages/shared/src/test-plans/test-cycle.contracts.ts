@@ -81,6 +81,8 @@ export const createTestCycleSchema = z
     releaseId: idSchema.nullish(),
     startDate: isoDate.nullish(),
     endDate: isoDate.nullish(),
+    /** S8-F3: only required cycles block release readiness (default: required). */
+    readinessRequired: z.boolean().optional(),
   })
   .refine(datesInOrder, DATE_ORDER);
 export type CreateTestCycleInput = z.infer<typeof createTestCycleSchema>;
@@ -95,6 +97,7 @@ export const updateTestCycleSchema = z
     releaseId: idSchema.nullish(),
     startDate: isoDate.nullish(),
     endDate: isoDate.nullish(),
+    readinessRequired: z.boolean().optional(),
     version: z.number().int().min(1).optional(),
   })
   .refine((value) => Object.keys(value).some((key) => key !== 'version'), 'Nothing to update')
@@ -136,6 +139,8 @@ export interface TestCycleView {
     planVersion: number | null;
     caseCount: number;
   };
+  /** S8-F3: whether an incomplete cycle blocks release readiness. */
+  readinessRequired: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;

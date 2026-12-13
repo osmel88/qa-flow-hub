@@ -25,6 +25,58 @@ export const READINESS_MIN_VERDICTS = QA_METRICS_MIN_VERDICTS;
 /** A failed rate (failed / verdicts, percent) above this is a NO-GO. */
 export const READINESS_MAX_FAILED_RATE = 10;
 
+/**
+ * Reasons whose severity a project may raise from warning to blocker (S8-F3).
+ * The others are fixed: a failed required gate, an open blocker/critical
+ * defect, the failed rate above the threshold, an incomplete required plan or
+ * cycle and critical coverage gaps always block; nothing can be lowered.
+ */
+export const READINESS_CONFIGURABLE_REASONS = [
+  'required_gate_pending',
+  'optional_gate_failed',
+  'high_defects_open',
+  'defects_reopened',
+  'tests_failed',
+  'tests_blocked',
+  'executions_pending',
+  'flaky_tests',
+  'exploratory_incomplete',
+  'findings_open',
+] as const;
+export type ReadinessConfigurableReason = (typeof READINESS_CONFIGURABLE_REASONS)[number];
+
+export const READINESS_RULE_SEVERITIES = ['warning', 'blocker'] as const;
+export type ReadinessRuleSeverity = (typeof READINESS_RULE_SEVERITIES)[number];
+
+/** Per-project readiness rules (S8-F3); the defaults reproduce S7-F8. */
+export interface ReadinessSettings {
+  minVerdicts: number;
+  maxFailedRate: number;
+  /** Environment whose quality gates readiness evaluates; null = project-wide gates only. */
+  gateEnvironmentId: string | null;
+  severities: Record<ReadinessConfigurableReason, ReadinessRuleSeverity>;
+}
+
+export const DEFAULT_READINESS_SETTINGS: ReadinessSettings = {
+  minVerdicts: READINESS_MIN_VERDICTS,
+  maxFailedRate: READINESS_MAX_FAILED_RATE,
+  gateEnvironmentId: null,
+  severities: Object.fromEntries(
+    READINESS_CONFIGURABLE_REASONS.map((code) => [code, 'warning']),
+  ) as Record<ReadinessConfigurableReason, ReadinessRuleSeverity>,
+};
+
+/** The configuration a readiness view was computed with. */
+export interface ReadinessConfigurationRef {
+  /** Version of the project quality settings; 0 = defaults (never saved). */
+  version: number;
+  customized: boolean;
+  minVerdicts: number;
+  maxFailedRate: number;
+  gateEnvironment: { id: string; name: string } | null;
+  severities: Record<ReadinessConfigurableReason, ReadinessRuleSeverity>;
+}
+
 export const READINESS_SOURCES = [
   'quality_gates',
   'execution',
@@ -44,6 +96,9 @@ export const READINESS_REASON_CODES = [
   'critical_defects_open',
   'failed_rate_above_threshold',
   'cycle_incomplete',
+  'required_plan_incomplete',
+  'optional_cycle_incomplete',
+  'gate_environment_unavailable',
   'high_defects_open',
   'defects_reopened',
   'flaky_tests',
@@ -128,12 +183,15 @@ export interface ReadinessFacts {
   execution: Pick<ExecutionKpis, 'verdicts' | 'pending'> & {
     failed: number;
     blocked: number;
-    /** Sampled failed rate: null below {@link READINESS_MIN_VERDICTS}. */
+    /** Sampled failed rate: null below the minimum verdicts in force. */
     failedRate: number | null;
   };
   defects: { critical: ReadinessLink[]; high: ReadinessLink[]; reopened: ReadinessLink[] };
-  cycles: Array<{ id: string; name: string; status: string }>;
-  plans: Array<{ id: string; name: string; status: string }>;
+  /** `readinessRequired` (S8-F3): cycles default to required, plans to optional. */
+  cycles: Array<{ id: string; name: string; status: string; readinessRequired?: boolean }>;
+  plans: Array<{ id: string; name: string; status: string; readinessRequired?: boolean }>;
+  /** The configured gate environment no longer exists or is archived (S8-F3). */
+  gateEnvironmentUnavailable?: boolean;
   /**
    * Coverage gaps of the release scope (S7-F11), computed by the coverage gap
    * service with the project settings; readiness never re-derives coverage.
@@ -179,13 +237,22 @@ function reason(
 }
 
 /**
- * The decision, deterministic over the facts:
+ * The decision, deterministic over the facts and the project settings:
  * 1. any blocker → NO-GO;
- * 2. otherwise fewer than {@link READINESS_MIN_VERDICTS} verdicts → INSUFFICIENT DATA;
+ * 2. otherwise fewer than `settings.minVerdicts` verdicts → INSUFFICIENT DATA;
  * 3. otherwise any warning → GO WITH RISKS;
  * 4. otherwise GO.
+ *
+ * A configurable reason (see {@link READINESS_CONFIGURABLE_REASONS}) set to
+ * `blocker` is reported as a blocker instead of a warning.
  */
-export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
+export function decideReadiness(
+  facts: ReadinessFacts,
+  settings: Pick<
+    ReadinessSettings,
+    'minVerdicts' | 'maxFailedRate' | 'severities'
+  > = DEFAULT_READINESS_SETTINGS,
+): ReadinessOutcome {
   const gateLink = (gate: { id: string; name: string }): ReadinessLink => ({
     kind: 'quality_gate',
     id: gate.id,
@@ -195,6 +262,18 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
   const warnings: ReadinessReason[] = [];
   const { execution } = facts;
 
+  if (facts.gateEnvironmentUnavailable === true) {
+    blockers.push(
+      reason(
+        'blocker',
+        'gate_environment_unavailable',
+        'quality_gates',
+        [],
+        'The environment configured for quality gates is archived or deleted.',
+        1,
+      ),
+    );
+  }
   const requiredFailed = facts.gates.filter((g) => g.required && g.result === 'failed');
   if (requiredFailed.length > 0) {
     blockers.push(
@@ -218,20 +297,22 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
       ),
     );
   }
-  if (execution.failedRate !== null && execution.failedRate > READINESS_MAX_FAILED_RATE) {
+  if (execution.failedRate !== null && execution.failedRate > settings.maxFailedRate) {
     blockers.push(
       reason(
         'blocker',
         'failed_rate_above_threshold',
         'execution',
         [],
-        `Failed rate ${execution.failedRate}% is above the ${READINESS_MAX_FAILED_RATE}% threshold.`,
+        `Failed rate ${execution.failedRate}% is above the ${settings.maxFailedRate}% threshold.`,
         execution.failed,
       ),
     );
   }
-  const openCycles = facts.cycles.filter((c) =>
-    (INCOMPLETE_CYCLE_STATUSES as readonly string[]).includes(c.status),
+  const openCycles = facts.cycles.filter(
+    (c) =>
+      c.readinessRequired !== false &&
+      (INCOMPLETE_CYCLE_STATUSES as readonly string[]).includes(c.status),
   );
   if (openCycles.length > 0) {
     blockers.push(
@@ -244,7 +325,24 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
       ),
     );
   }
+  const requiredPlans = facts.plans.filter(
+    (p) =>
+      p.readinessRequired === true &&
+      (INCOMPLETE_PLAN_STATUSES as readonly string[]).includes(p.status),
+  );
+  if (requiredPlans.length > 0) {
+    blockers.push(
+      reason(
+        'blocker',
+        'required_plan_incomplete',
+        'test_plans',
+        requiredPlans.map((p) => ({ kind: 'test_plan', id: p.id, label: p.name })),
+        `${plural(requiredPlans.length, 'required test plan is', 'required test plans are')} not completed.`,
+      ),
+    );
+  }
 
+  const configurable = new Set<string>(READINESS_CONFIGURABLE_REASONS);
   const warn = (
     code: ReadinessReasonCode,
     source: ReadinessSource,
@@ -252,7 +350,12 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     message: string,
     count = items.length,
   ) => {
-    if (count > 0) warnings.push(reason('warning', code, source, items, message, count));
+    if (count === 0) return;
+    const blocks =
+      configurable.has(code) &&
+      settings.severities[code as ReadinessConfigurableReason] === 'blocker';
+    if (blocks) blockers.push(reason('blocker', code, source, items, message, count));
+    else warnings.push(reason('warning', code, source, items, message, count));
   };
   const n = (count: number, one: string, many: string) => plural(count, one, many);
 
@@ -311,14 +414,27 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
     facts.flaky.map(({ kind, id, label }) => ({ kind, id, label })),
     `${n(facts.flaky.length, 'test case is', 'test cases are')} flaky, suspect or failing repeatedly.`,
   );
-  const openPlans = facts.plans.filter((p) =>
-    (INCOMPLETE_PLAN_STATUSES as readonly string[]).includes(p.status),
+  const openPlans = facts.plans.filter(
+    (p) =>
+      p.readinessRequired !== true &&
+      (INCOMPLETE_PLAN_STATUSES as readonly string[]).includes(p.status),
   );
   warn(
     'plan_incomplete',
     'test_plans',
     openPlans.map((p) => ({ kind: 'test_plan', id: p.id, label: p.name })),
     `${n(openPlans.length, 'test plan is', 'test plans are')} not completed.`,
+  );
+  const optionalCycles = facts.cycles.filter(
+    (c) =>
+      c.readinessRequired === false &&
+      (INCOMPLETE_CYCLE_STATUSES as readonly string[]).includes(c.status),
+  );
+  warn(
+    'optional_cycle_incomplete',
+    'test_cycles',
+    optionalCycles.map((c) => ({ kind: 'test_cycle', id: c.id, label: c.name })),
+    `${n(optionalCycles.length, 'optional test cycle is', 'optional test cycles are')} not completed.`,
   );
   warn(
     'exploratory_incomplete',
@@ -353,13 +469,13 @@ export function decideReadiness(facts: ReadinessFacts): ReadinessOutcome {
   if (blockers.length > 0) {
     return { decision: 'no_go', reasons: blockers, blockers, warnings };
   }
-  if (execution.verdicts < READINESS_MIN_VERDICTS) {
+  if (execution.verdicts < settings.minVerdicts) {
     const gap = reason(
       'info',
       'not_enough_verdicts',
       'execution',
       [],
-      `Only ${n(execution.verdicts, 'verdict', 'verdicts')} recorded; at least ${READINESS_MIN_VERDICTS} are needed.`,
+      `Only ${n(execution.verdicts, 'verdict', 'verdicts')} recorded; at least ${settings.minVerdicts} are needed.`,
       execution.verdicts,
     );
     return { decision: 'insufficient_data', reasons: [gap], blockers, warnings };
@@ -469,6 +585,8 @@ export interface ReadinessProgressRow {
   id: string;
   name: string;
   status: string;
+  /** Absent in snapshots captured before S8-F3. */
+  readinessRequired?: boolean;
   completion: number;
   passRate: number | null;
 }
@@ -538,5 +656,7 @@ export interface ReleaseReadinessView {
     review: { approved: number; notApproved: number; highRiskNotApproved: number } | null;
   };
   thresholds: { minVerdicts: number; maxFailedRate: number };
+  /** Project quality settings used (S8-F3); null in snapshots captured before it. */
+  configuration: ReadinessConfigurationRef | null;
   computedAt: string;
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { FLAKY_WINDOW, FlakySource } from '@qa-flow-hub/shared';
+import { FlakySource } from '@qa-flow-hub/shared';
 import { PrismaService } from '../../database/prisma.service';
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
@@ -70,11 +70,16 @@ export class FlakyRepository extends TenantAwareRepository {
   }
 
   /**
-   * The newest {@link FLAKY_WINDOW} `passed`/`failed` results of each case of
+   * The newest `window` (the project's flaky rules) `passed`/`failed` results of each case of
    * the project, from runs that are not deleted. A run is automated when an
    * ingestion report created it.
    */
-  samples(projectId: string, source: FlakySource, testCaseId?: string): Promise<SampleRow[]> {
+  samples(
+    projectId: string,
+    source: FlakySource,
+    window: number,
+    testCaseId?: string,
+  ): Promise<SampleRow[]> {
     const automated = Prisma.sql`EXISTS (SELECT 1 FROM "ingestion_reports" ir WHERE ir."testRunId" = tr."id")`;
     const sourceSql =
       source === 'manual'
@@ -107,7 +112,7 @@ export class FlakyRepository extends TenantAwareRepository {
             ${caseSql}
             ${sourceSql}
         ) w
-        WHERE w."rank" <= ${FLAKY_WINDOW}
+        WHERE w."rank" <= ${window}
         ORDER BY w."executedAt" DESC, w."resultId" DESC`,
     );
   }

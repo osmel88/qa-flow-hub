@@ -4,6 +4,7 @@ import { FlakyStatus } from '../flaky/flaky.contracts.js';
 import {
   ANALYTICS_BUCKETS,
   AnalyticsEnvelope,
+  DEFAULT_ANALYTICS_WINDOW_DAYS,
   ExecutionKpis,
   MAX_ANALYTICS_WINDOW_DAYS,
 } from '../analytics/analytics.contracts.js';
@@ -20,6 +21,22 @@ export const QA_METRICS_MIN_VERDICTS = 5;
 export const QA_METRICS_MIN_EXECUTED_FOR_DENSITY = 20;
 /** Plans and cycles listed with their progress. */
 export const QA_METRICS_LIST_LIMIT = 20;
+
+/** The tunable thresholds of the dashboard (S8-F3 project quality configuration). */
+export interface QaMetricsSettings {
+  /** Rates are hidden below this many verdicts. */
+  minVerdicts: number;
+  /** Defect density is hidden below this many executed run cases. */
+  minExecutedForDensity: number;
+  /** Window used when the request gives neither `from` nor `to`. */
+  defaultWindowDays: number;
+}
+
+export const DEFAULT_QA_METRICS_SETTINGS: QaMetricsSettings = {
+  minVerdicts: QA_METRICS_MIN_VERDICTS,
+  minExecutedForDensity: QA_METRICS_MIN_EXECUTED_FOR_DENSITY,
+  defaultWindowDays: DEFAULT_ANALYTICS_WINDOW_DAYS,
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -56,15 +73,16 @@ export interface SampledRates {
   passRate: number | null;
   failedRate: number | null;
   blockedRate: number | null;
-  /** True when there are verdicts but fewer than {@link QA_METRICS_MIN_VERDICTS}. */
+  /** True when there are verdicts but fewer than the minimum (default {@link QA_METRICS_MIN_VERDICTS}). */
   insufficientData: boolean;
 }
 
 /** The execution rates, or nulls while the sample is too small to mean anything. */
 export function sampledRates(
   kpis: Pick<ExecutionKpis, 'verdicts' | 'passRate' | 'failedRate' | 'blockedRate'>,
+  minVerdicts: number = QA_METRICS_MIN_VERDICTS,
 ): SampledRates {
-  if (kpis.verdicts < QA_METRICS_MIN_VERDICTS) {
+  if (kpis.verdicts < minVerdicts) {
     return {
       passRate: null,
       failedRate: null,
@@ -81,8 +99,12 @@ export function sampledRates(
 }
 
 /** Defects per executed run case, two decimals, or null below the minimum. */
-export function defectDensity(defects: number, executed: number): number | null {
-  if (executed < QA_METRICS_MIN_EXECUTED_FOR_DENSITY) {
+export function defectDensity(
+  defects: number,
+  executed: number,
+  minExecuted: number = QA_METRICS_MIN_EXECUTED_FOR_DENSITY,
+): number | null {
+  if (executed < minExecuted) {
     return null;
   }
   return Math.round((defects / executed) * 100) / 100;
@@ -132,6 +154,8 @@ export interface QaMetricsView extends AnalyticsEnvelope {
   runs: number;
   execution: ExecutionKpis;
   rates: SampledRates;
+  /** Thresholds in force for this project (S8-F3); `version` 0 = defaults. */
+  settings: QaMetricsSettings & { version: number };
   trend: QaMetricsTrendPoint[];
   plans: QaMetricsProgressRow[];
   cycles: QaMetricsProgressRow[];

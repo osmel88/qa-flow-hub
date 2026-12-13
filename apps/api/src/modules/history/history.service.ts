@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  DEFAULT_QA_METRICS_SETTINGS,
   COVERAGE_GAP_SEVERITIES,
   CoverageGapEventKind,
   CoverageGapEventView,
@@ -15,7 +16,6 @@ import {
   HistoryRangeQuery,
   ProjectQualityMetrics,
   ProjectQualityPointView,
-  QUALITY_EXECUTION_WINDOW_DAYS,
   QualitySettingsInForce,
   QualityTrendView,
   RISK_LEVELS,
@@ -41,6 +41,7 @@ import { CoverageGapsRepository } from '../coverage-gaps/coverage-gaps.repositor
 import { FlakyService } from '../flaky/flaky.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { earliestOf } from '../projections/projection-freshness';
+import { QualitySettingsService } from '../quality-settings/quality-settings.service';
 import { RiskService } from '../risk/risk.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { HistoryRepository } from './history.repository';
@@ -83,6 +84,7 @@ export class HistoryService {
     private readonly prisma: PrismaService,
     private readonly tenant: TenantContextService,
     private readonly config: AppConfigService,
+    private readonly quality: QualitySettingsService,
   ) {}
 
   /** One worker pass: claim due projects, run their passes under their tenant. */
@@ -117,7 +119,14 @@ export class HistoryService {
         this.risk.configOf(projectId),
         this.settingsInForce(projectId),
       ]);
-    const metrics = await this.metrics(projectId, gaps, riskRead.risk.views, at);
+    const metrics = await this.metrics(
+      projectId,
+      gaps,
+      riskRead.risk.views,
+      at,
+      settings.quality?.config.qaMetrics.defaultWindowDays ??
+        DEFAULT_QA_METRICS_SETTINGS.defaultWindowDays,
+    );
     const fingerprint = createHash('sha256')
       .update(stableStringify({ metrics, settings }))
       .digest('hex');
@@ -334,12 +343,14 @@ export class HistoryService {
   }
 
   private async settingsInForce(projectId: string): Promise<QualitySettingsInForce> {
-    const [coverageGaps, risk, policy] = await Promise.all([
+    const [quality, coverageGaps, risk, policy] = await Promise.all([
+      this.quality.inForce(projectId),
       this.gaps.settingsInForce(projectId),
       this.risk.configOf(projectId),
       this.reviewPolicy.policy(projectId),
     ]);
     return {
+      quality,
       coverageGaps,
       risk,
       review: {
@@ -355,8 +366,9 @@ export class HistoryService {
     gaps: readonly CoverageGapView[],
     riskViews: ReadonlyArray<{ level: RiskLevel }>,
     now: Date,
+    windowDays: number,
   ): Promise<ProjectQualityMetrics> {
-    const since = new Date(now.getTime() - QUALITY_EXECUTION_WINDOW_DAYS * DAY_MS);
+    const since = new Date(now.getTime() - windowDays * DAY_MS);
     const [defects, results, requirements, flakyViews] = await Promise.all([
       this.history.openDefects(projectId),
       this.history.results(projectId, since),
@@ -392,7 +404,7 @@ export class HistoryService {
     const flakyCount = (status: string) => flakyViews.filter((v) => v.status === status).length;
     return {
       execution: {
-        windowDays: QUALITY_EXECUTION_WINDOW_DAYS,
+        windowDays,
         passed,
         failed,
         blocked: count('blocked'),

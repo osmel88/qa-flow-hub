@@ -37,6 +37,7 @@ function view(overrides: Partial<QaMetricsView> = {}): QaMetricsView {
   return {
     period: { from: '2027-01-01T00:00:00.000Z', to: '2027-01-31T00:00:00.000Z', bucket: 'day' },
     computedAt: '2027-01-31T00:00:00.000Z',
+    settings: { minVerdicts: 5, minExecutedForDensity: 20, defaultWindowDays: 30, version: 0 },
     projectId: 'proj_1',
     filters: { testPlanId: null, testCycleId: null, releaseId: null, environmentId: null },
     runs: 0,

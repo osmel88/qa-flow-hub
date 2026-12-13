@@ -22,6 +22,12 @@ export const history = {
   'history.snapshots.incompatible':
     'Este snapshot lo escribió una versión más reciente; pueden faltar secciones.',
   'history.snapshots.settings': 'Configuración vigente',
+  'history.snapshots.quality':
+    'Configuración de calidad versión {version}: al menos {minVerdicts} veredictos, tasa de fallos como máximo del {maxFailedRate}%.',
+  'history.snapshots.qualityDefaults':
+    'Configuración de calidad: valores por defecto (al menos {minVerdicts} veredictos, tasa de fallos como máximo del {maxFailedRate}%).',
+  'history.snapshots.qualityUnknown':
+    'Configuración de calidad: no registrada (capturado antes de que existiera la configuración de calidad del proyecto).',
   'history.snapshots.settingsLine':
     'Ventana de ejecución reciente: {days} días · blocked cuenta como evidencia: {blocked} · revisión de casos obligatoria: {review}',
   'history.yes': 'sí',

@@ -53,3 +53,4 @@ Date: YYYY-MM-DD
 | [0025](0025-provider-neutral-development-artifacts.md)  | Provider-neutral development artifacts linked to work items | accepted                  |
 | [0026](0026-incremental-projections-snapshot-marks.md)  | Incremental projections invalidated by transaction marks    | accepted                  |
 | [0027](0027-historical-snapshots-and-trends.md)         | Historical snapshots and trends written by a worker         | accepted                  |
+| [0028](0028-project-quality-configuration.md)           | One versioned quality configuration row per project         | accepted                  |

@@ -352,7 +352,21 @@ export function SnapshotSettings({
         days: settings.coverageGaps.recentExecutionDays,
         blocked: yesNo(settings.coverageGaps.blockedCountsAsEvidence),
         review: yesNo(settings.review.reviewRequired),
-      })}
+      })}{' '}
+      <span data-testid="snapshot-quality">
+        {settings.quality === undefined
+          ? t('history.snapshots.qualityUnknown')
+          : t(
+              settings.quality.version === 0
+                ? 'history.snapshots.qualityDefaults'
+                : 'history.snapshots.quality',
+              {
+                version: settings.quality.version,
+                minVerdicts: settings.quality.config.readiness.minVerdicts,
+                maxFailedRate: settings.quality.config.readiness.maxFailedRate,
+              },
+            )}
+      </span>
     </p>
   );
 }

@@ -73,8 +73,12 @@ export interface ResolvedPeriod {
  * days when only `from` is given), and a bucket sized to the window — daily up
  * to a month, weekly up to six months, monthly beyond.
  */
-export function resolveAnalyticsPeriod(query: AnalyticsQuery, now: Date): ResolvedPeriod {
-  const span = DEFAULT_ANALYTICS_WINDOW_DAYS * DAY_MS;
+export function resolveAnalyticsPeriod(
+  query: AnalyticsQuery,
+  now: Date,
+  defaultWindowDays: number = DEFAULT_ANALYTICS_WINDOW_DAYS,
+): ResolvedPeriod {
+  const span = defaultWindowDays * DAY_MS;
   const to = query.to ?? (query.from === undefined ? now : new Date(query.from.getTime() + span));
   const from = query.from ?? new Date(to.getTime() - span);
   const days = (to.getTime() - from.getTime()) / DAY_MS;

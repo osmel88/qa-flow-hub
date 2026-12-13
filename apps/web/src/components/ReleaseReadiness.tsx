@@ -167,6 +167,21 @@ export function ReadinessReport({ view }: { view: ReleaseReadinessView }): React
           minVerdicts: view.thresholds.minVerdicts,
           maxFailedRate: view.thresholds.maxFailedRate,
         })}
+        {view.configuration !== null && (
+          <span data-testid="readiness-configuration">
+            {' · '}
+            {view.configuration.version === 0
+              ? t('releaseReadiness.configurationDefaults')
+              : t('releaseReadiness.configurationVersion', {
+                  version: view.configuration.version,
+                })}
+            {view.configuration.gateEnvironment !== null &&
+              ` ${t('releaseReadiness.configurationGates', {
+                environment: view.configuration.gateEnvironment.name,
+              })}`}{' '}
+            <Link to="/settings/quality">{t('releaseReadiness.configurationLink')}</Link>
+          </span>
+        )}
       </p>
       <ReasonList
         id="readiness-reasons"

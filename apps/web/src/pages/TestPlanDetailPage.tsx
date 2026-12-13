@@ -130,6 +130,12 @@ export function TestPlanDetailPage(): React.JSX.Element {
               <li>
                 {t('testPlanDetail.dates')} {data.startDate ?? '—'} → {data.endDate ?? '—'}
               </li>
+              <li data-testid="readiness-required">
+                {t('testPlanDetail.readinessFact')}{' '}
+                {data.readinessRequired
+                  ? t('testPlanDetail.readinessRequiredYes')
+                  : t('testPlanDetail.readinessRequiredNo')}
+              </li>
               <li>
                 {t('testPlanDetail.suites')}{' '}
                 {data.suites.map((entry) => entry.name).join(', ') || t('testPlanDetail.none')}
@@ -198,6 +204,21 @@ export function TestPlanDetailPage(): React.JSX.Element {
               >
                 {t('testPlanDetail.saveDescription')}
               </Button>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={data.readinessRequired}
+                  disabled={mutate.isPending}
+                  onChange={(event) => {
+                    const readinessRequired = event.target.checked;
+                    mutate.mutate(() =>
+                      testPlansApi.update(data.id, { readinessRequired, version: data.version }),
+                    );
+                  }}
+                />
+                {t('testPlanDetail.readinessRequired')}
+              </label>
+              <p className="muted">{t('testPlanDetail.readinessRequiredHelp')}</p>
               {!data.scope.frozen && (
                 <>
                   <SelectField

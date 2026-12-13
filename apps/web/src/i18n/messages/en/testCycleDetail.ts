@@ -16,6 +16,12 @@ export const testCycleDetail = {
   'testCycleDetail.dates': 'Dates:',
   'testCycleDetail.cycle': 'cycle',
   'testCycleDetail.edit': 'Edit',
+  'testCycleDetail.readinessRequired': 'Required for release readiness',
+  'testCycleDetail.readinessRequiredHelp':
+    'When checked, an unfinished cycle blocks the readiness of its release (NO-GO); otherwise it is only a warning.',
+  'testCycleDetail.readinessFact': 'Release readiness:',
+  'testCycleDetail.readinessRequiredYes': 'required (blocks while unfinished)',
+  'testCycleDetail.readinessRequiredNo': 'optional (warns while unfinished)',
   'testCycleDetail.cycleDescription': 'Cycle description',
   'testCycleDetail.saveCycleDescription': 'Save cycle description',
   'testCycleDetail.runs': 'Runs',

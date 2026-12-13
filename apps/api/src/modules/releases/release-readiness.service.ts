@@ -7,8 +7,6 @@ import {
   GATE_CRITICAL_SEVERITIES,
   GATE_HIGH_SEVERITIES,
   INCOMPLETE_SESSION_STATUSES,
-  READINESS_MAX_FAILED_RATE,
-  READINESS_MIN_VERDICTS,
   ReadinessCoverageGap,
   ReadinessFacts,
   ReadinessLink,
@@ -23,6 +21,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { NotFoundError } from '../../errors';
 import { CoverageGapsService } from '../coverage-gaps/coverage-gaps.service';
 import { FlakyService } from '../flaky/flaky.service';
+import { QualitySettingsService } from '../quality-settings/quality-settings.service';
 import { RiskService } from '../risk/risk.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
 import { TestCyclesService } from '../test-plans/test-cycles.service';
@@ -87,6 +86,7 @@ export class ReleaseReadinessService {
     private readonly coverageGaps: CoverageGapsService,
     private readonly readiness: ReleaseReadinessRepository,
     private readonly prisma: PrismaService,
+    private readonly quality: QualitySettingsService,
   ) {}
 
   async get(releaseId: string): Promise<ReleaseReadinessView> {
@@ -94,7 +94,14 @@ export class ReleaseReadinessService {
     const release = await this.releases.get(releaseId);
     const summary = await this.releases.summary(releaseId);
     const trace = await this.releases.traceability(releaseId);
-    const gates = await this.gates.evaluate(releaseId, {});
+    // Project quality settings (S8-F3): thresholds, rule severities, gate environment.
+    const quality = await this.quality.inForce(release.projectId);
+    const settings = quality.config.readiness;
+    const gate = await this.quality.gateEnvironment(release.projectId, quality.config);
+    const gates = await this.gates.evaluate(
+      releaseId,
+      gate.environment === null ? {} : { environmentId: gate.environment.id },
+    );
     const data = await this.prisma.runInTransaction(async (tx) => ({
       project: await this.readiness.project(release.projectId, tx),
       defects: await this.releaseRows.blockingDefects(releaseId, DEFECT_SEVERITIES, tx),
@@ -108,19 +115,21 @@ export class ReleaseReadinessService {
     }
 
     const plans: ReadinessProgressRow[] = [];
-    for (const { id } of data.plans) {
+    for (const { id, readinessRequired } of data.plans) {
       const progress = await this.plans.progress(id);
       plans.push({
         ...progress.plan,
+        readinessRequired,
         completion: progress.completion,
         passRate: progress.passRate,
       });
     }
     const cycles: ReadinessProgressRow[] = [];
-    for (const { id } of data.cycles) {
+    for (const { id, readinessRequired } of data.cycles) {
       const progress = await this.cycles.progress(id);
       cycles.push({
         ...progress.cycle,
+        readinessRequired,
         completion: progress.completion,
         passRate: progress.passRate,
       });
@@ -130,7 +139,7 @@ export class ReleaseReadinessService {
       TEST_RESULT_STATUSES.map((status) => [status, summary.cases[status]]),
     ) as Record<(typeof TEST_RESULT_STATUSES)[number], number>;
     const kpis = executionKpis(counts);
-    const rates = sampledRates(kpis);
+    const rates = sampledRates(kpis, settings.minVerdicts);
 
     const defectLink = (d: { id: string; key: string; title: string }): ReadinessLink => ({
       kind: 'defect',
@@ -196,6 +205,7 @@ export class ReleaseReadinessService {
 
     const facts: ReadinessFacts = {
       gates: gateRows,
+      gateEnvironmentUnavailable: gate.unavailable,
       execution: {
         verdicts: kpis.verdicts,
         pending: kpis.pending,
@@ -218,7 +228,7 @@ export class ReleaseReadinessService {
           }
         : {}),
     };
-    const outcome = decideReadiness(facts);
+    const outcome = decideReadiness(facts, settings);
     const total = trace.rows.length;
 
     return {
@@ -293,7 +303,15 @@ export class ReleaseReadinessService {
             }
           : null,
       },
-      thresholds: { minVerdicts: READINESS_MIN_VERDICTS, maxFailedRate: READINESS_MAX_FAILED_RATE },
+      thresholds: { minVerdicts: settings.minVerdicts, maxFailedRate: settings.maxFailedRate },
+      configuration: {
+        version: quality.version,
+        customized: quality.version > 0,
+        minVerdicts: settings.minVerdicts,
+        maxFailedRate: settings.maxFailedRate,
+        gateEnvironment: gate.environment,
+        severities: { ...settings.severities },
+      },
       computedAt: new Date().toISOString(),
     };
   }

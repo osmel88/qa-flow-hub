@@ -42,6 +42,16 @@ export const releaseReadiness = {
     '{count, plural, one {# blocker/critical defect remains open} other {# blocker/critical defects remain open}}.',
   'releaseReadiness.reason.failed_rate_above_threshold':
     'The failed rate is above the {max}% threshold ({count, plural, one {# failed case} other {# failed cases}}).',
+  'releaseReadiness.reason.required_plan_incomplete':
+    '{count, plural, one {# required test plan is} other {# required test plans are}} not completed.',
+  'releaseReadiness.reason.optional_cycle_incomplete':
+    '{count, plural, one {# optional test cycle is} other {# optional test cycles are}} not completed.',
+  'releaseReadiness.reason.gate_environment_unavailable':
+    'The environment configured for quality gates is archived or deleted; choose another one in the quality configuration.',
+  'releaseReadiness.configurationDefaults': 'Project quality configuration: defaults.',
+  'releaseReadiness.configurationVersion': 'Project quality configuration: version {version}.',
+  'releaseReadiness.configurationGates': 'Quality gates evaluated for {environment}.',
+  'releaseReadiness.configurationLink': 'Quality configuration',
   'releaseReadiness.reason.cycle_incomplete':
     '{count, plural, one {# test cycle of the release is} other {# test cycles of the release are}} not completed.',
   'releaseReadiness.reason.high_defects_open':

@@ -64,6 +64,7 @@ import { RiskPage } from '../pages/RiskPage';
 import { CoverageGapsPage } from '../pages/CoverageGapsPage';
 import { FlakyTestDetailPage } from '../pages/FlakyTestDetailPage';
 import { QaMetricsPage } from '../pages/QaMetricsPage';
+import { QualitySettingsPage } from '../pages/QualitySettingsPage';
 import { ExternalTraceabilityPage } from '../pages/ExternalTraceabilityPage';
 import { TraceabilityPage } from '../pages/TraceabilityPage';
 import { createQueryClient } from './query-client';
@@ -137,6 +138,7 @@ const router = createBrowserRouter([
           { path: '/members', element: <MembersPage /> },
           { path: '/project-access', element: <ProjectAccessPage /> },
           { path: '/settings/integrations', element: <IntegrationsPage /> },
+          { path: '/settings/quality', element: <QualitySettingsPage /> },
           { path: '/notifications', element: <NotificationsPage /> },
           { path: '/profile', element: <ProfilePage /> },
           { path: '/billing', element: <BillingPage /> },

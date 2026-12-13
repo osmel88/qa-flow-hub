@@ -4,6 +4,7 @@ import { CoverageGapsModule } from '../coverage-gaps/coverage-gaps.module';
 import { FlakyModule } from '../flaky/flaky.module';
 import { RiskModule } from '../risk/risk.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { QualitySettingsModule } from '../quality-settings/quality-settings.module';
 import { TestCaseReviewPolicyModule } from '../test-design/test-case-review-policy.module';
 import { TestPlansModule } from '../test-plans/test-plans.module';
 import { QualityGatesController, ReleaseQualityGatesController } from './quality-gates.controller';
@@ -28,6 +29,7 @@ import { ReleasesService } from './releases.service';
 /** Releases of a project and the runs that point at them (S3-F4). */
 @Module({
   imports: [
+    QualitySettingsModule,
     CoverageGapsModule,
     ProjectsModule,
     RequirementLinksModule,

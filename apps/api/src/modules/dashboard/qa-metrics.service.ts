@@ -3,6 +3,7 @@ import {
   DEFECT_SEVERITIES,
   DefectSeverity,
   FLAKY_STATUSES,
+  FlakyRules,
   FlakyStatus,
   QA_METRICS_LIST_LIMIT,
   QaMetricsFlakyPoint,
@@ -25,6 +26,7 @@ import { NotFoundError } from '../../errors';
 import { FlakyService } from '../flaky/flaky.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ProjectsRepository } from '../projects/projects.repository';
+import { QualitySettingsService } from '../quality-settings/quality-settings.service';
 import { TestCyclesService } from '../test-plans/test-cycles.service';
 import { TestPlansService } from '../test-plans/test-plans.service';
 import {
@@ -50,6 +52,7 @@ export class QaMetricsService {
     private readonly plans: TestPlansService,
     private readonly cycles: TestCyclesService,
     private readonly flaky: FlakyService,
+    private readonly quality: QualitySettingsService,
   ) {}
 
   async get(projectId: string, query: QaMetricsQuery): Promise<QaMetricsView> {
@@ -58,7 +61,9 @@ export class QaMetricsService {
       throw new NotFoundError('Project');
     }
     await this.access.assertRouteAccess(project.id);
-    const period = resolveAnalyticsPeriod(query, new Date());
+    const quality = await this.quality.inForce(project.id);
+    const settings = quality.config.qaMetrics;
+    const period = resolveAnalyticsPeriod(query, new Date(), settings.defaultWindowDays);
     const scope = await this.resolveScope(project.id, period, query);
     const filtered =
       scope.testPlanId !== null ||
@@ -74,7 +79,7 @@ export class QaMetricsService {
       raised: await this.metrics.defectsRaised(tx, scope),
       sessions: await this.metrics.sessionGroups(tx, scope),
       findings: await this.metrics.findingGroups(tx, scope),
-      evolution: await this.metrics.evolutionSamples(tx, scope),
+      evolution: await this.metrics.evolutionSamples(tx, scope, quality.config.flaky.window),
     }));
     const [planRefs, cycleRefs, flakyCounts] = await Promise.all([
       this.metrics.plans(scope, QA_METRICS_LIST_LIMIT),
@@ -95,7 +100,7 @@ export class QaMetricsService {
         openBySeverity[row.severity as DefectSeverity] += row.count;
       }
     }
-    const density = defectDensity(data.raised, execution.executed);
+    const density = defectDensity(data.raised, execution.executed, settings.minExecutedForDensity);
 
     const byStatus: Record<string, number> = {};
     let sessions = 0;
@@ -130,7 +135,8 @@ export class QaMetricsService {
       },
       runs: data.runs,
       execution,
-      rates: sampledRates(execution),
+      rates: sampledRates(execution, settings.minVerdicts),
+      settings: { ...settings, version: quality.version },
       trend: trend(period, data.buckets),
       plans,
       cycles,
@@ -141,7 +147,10 @@ export class QaMetricsService {
         density,
         densityInsufficientData: density === null && execution.executed > 0,
       },
-      flaky: { counts: flakyCounts, evolution: evolution(period, data.evolution) },
+      flaky: {
+        counts: flakyCounts,
+        evolution: evolution(period, data.evolution, quality.config.flaky),
+      },
       exploratory: {
         sessions,
         byStatus,
@@ -235,6 +244,7 @@ function trend(period: ResolvedPeriod, rows: readonly ResultBucket[]): QaMetrics
 function evolution(
   period: ResolvedPeriod,
   samples: readonly EvolutionSample[],
+  rules: FlakyRules,
 ): QaMetricsFlakyPoint[] {
   const byCase = new Map<string, EvolutionSample[]>();
   for (const sample of samples) {
@@ -246,7 +256,7 @@ function evolution(
     for (const caseSamples of byCase.values()) {
       const before = caseSamples.filter((sample) => sample.executedAt.getTime() < end.getTime());
       if (before.length > 0) {
-        counts[analyzeFlakiness(before).status] += 1;
+        counts[analyzeFlakiness(before, rules).status] += 1;
       }
     }
     return {

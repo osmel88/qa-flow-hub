@@ -45,6 +45,18 @@ export const releaseReadiness: Partial<Record<keyof typeof source, string>> = {
     '{count, plural, one {Sigue abierto # defecto bloqueante/crítico} other {Siguen abiertos # defectos bloqueantes/críticos}}.',
   'releaseReadiness.reason.failed_rate_above_threshold':
     'La tasa de fallos supera el umbral del {max}% ({count, plural, one {# caso fallido} other {# casos fallidos}}).',
+  'releaseReadiness.reason.required_plan_incomplete':
+    '{count, plural, one {# plan de prueba obligatorio no está completado} other {# planes de prueba obligatorios no están completados}}.',
+  'releaseReadiness.reason.optional_cycle_incomplete':
+    '{count, plural, one {# ciclo de prueba opcional no está completado} other {# ciclos de prueba opcionales no están completados}}.',
+  'releaseReadiness.reason.gate_environment_unavailable':
+    'El entorno configurado para las quality gates está archivado o eliminado; elige otro en la configuración de calidad.',
+  'releaseReadiness.configurationDefaults':
+    'Configuración de calidad del proyecto: valores por defecto.',
+  'releaseReadiness.configurationVersion':
+    'Configuración de calidad del proyecto: versión {version}.',
+  'releaseReadiness.configurationGates': 'Quality gates evaluadas para {environment}.',
+  'releaseReadiness.configurationLink': 'Configuración de calidad',
   'releaseReadiness.reason.cycle_incomplete':
     '{count, plural, one {# ciclo de prueba de la release no está completado} other {# ciclos de prueba de la release no están completados}}.',
   'releaseReadiness.reason.high_defects_open':

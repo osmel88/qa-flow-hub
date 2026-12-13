@@ -89,6 +89,7 @@ export class TestCyclesService {
             releaseId: releaseId ?? null,
             startDate: toDate(input.startDate),
             endDate: toDate(input.endDate),
+            readinessRequired: input.readinessRequired ?? true,
             createdById: userId,
           },
           tx,
@@ -144,6 +145,9 @@ export class TestCyclesService {
             ...(input.releaseId === undefined ? {} : { releaseId: input.releaseId }),
             ...(input.startDate === undefined ? {} : { startDate: toDate(input.startDate) }),
             ...(input.endDate === undefined ? {} : { endDate: toDate(input.endDate) }),
+            ...(input.readinessRequired === undefined
+              ? {}
+              : { readinessRequired: input.readinessRequired }),
           },
           tx,
         );
@@ -450,6 +454,7 @@ export class TestCyclesService {
         planVersion: row.planScopeVersion,
         caseCount,
       },
+      readinessRequired: row.readinessRequired,
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

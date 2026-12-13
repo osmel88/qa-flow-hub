@@ -20,6 +20,12 @@ export const testPlanDetail: Partial<Record<keyof typeof source, string>> = {
   'testPlanDetail.plan': 'plan',
   'testPlanDetail.refreshFrozenScope': 'Actualizar alcance congelado',
   'testPlanDetail.edit': 'Editar',
+  'testPlanDetail.readinessRequired': 'Obligatorio para la preparación de la release',
+  'testPlanDetail.readinessRequiredHelp':
+    'Si se marca, un plan sin terminar bloquea la preparación de su release (NO-GO); si no, solo es un aviso.',
+  'testPlanDetail.readinessFact': 'Preparación de la release:',
+  'testPlanDetail.readinessRequiredYes': 'obligatorio (bloquea mientras no termine)',
+  'testPlanDetail.readinessRequiredNo': 'opcional (avisa mientras no termine)',
   'testPlanDetail.planDescription': 'Descripción del plan',
   'testPlanDetail.saveDescription': 'Guardar descripción',
   'testPlanDetail.addSuiteToPlan': 'Añadir suite al plan',

@@ -39,3 +39,15 @@ describe('QA metrics', () => {
     expect(qaMetricsQuerySchema.parse({ releaseId: 'r1' }).releaseId).toBe('r1');
   });
 });
+
+describe('QA metrics with project settings (S8-F3)', () => {
+  it('applies the configured minimum verdicts and executed cases', () => {
+    const kpis = { verdicts: 5, passRate: 60, failedRate: 20, blockedRate: 20 };
+    expect(sampledRates(kpis).insufficientData).toBe(false);
+    expect(sampledRates(kpis, 6)).toMatchObject({ passRate: null, insufficientData: true });
+    expect(sampledRates({ ...kpis, verdicts: 2 }, 2).passRate).toBe(60);
+    expect(defectDensity(3, 10)).toBeNull();
+    expect(defectDensity(3, 10, 10)).not.toBeNull();
+    expect(defectDensity(3, QA_METRICS_MIN_EXECUTED_FOR_DENSITY, 50)).toBeNull();
+  });
+});

@@ -82,6 +82,7 @@ const view = (overrides: Partial<ReleaseReadinessView> = {}): ReleaseReadinessVi
       coverage: { gaps: 0, byType: {}, accepted: 0 },
     },
     thresholds: { minVerdicts: 5, maxFailedRate: 10 },
+    configuration: null,
     computedAt: '2026-11-23T10:00:00.000Z',
     ...overrides,
   }) as ReleaseReadinessView;

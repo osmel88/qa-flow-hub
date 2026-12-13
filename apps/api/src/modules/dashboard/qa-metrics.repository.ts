@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ExecutionCounts,
-  FLAKY_WINDOW,
   ResolvedPeriod,
   TEST_RESULT_STATUSES,
   TestResultStatus,
@@ -271,10 +270,14 @@ export class QaMetricsRepository extends TenantAwareRepository {
 
   /**
    * `passed`/`failed` results of the project before `to`: every one inside the
-   * window plus the newest {@link FLAKY_WINDOW} of each case before it, enough
+   * window plus the newest `window` (flaky rules) of each case before it, enough
    * to classify each case at the end of any bucket.
    */
-  evolutionSamples(tx: PrismaTransaction, scope: QaScope): Promise<EvolutionSample[]> {
+  evolutionSamples(
+    tx: PrismaTransaction,
+    scope: QaScope,
+    window: number,
+  ): Promise<EvolutionSample[]> {
     const { period } = scope;
     return tx.$queryRaw<EvolutionSample[]>`
       SELECT w."testCaseId", w.status, w."executedAt", w."caseVersion", w."iterationKey"
@@ -295,7 +298,7 @@ export class QaMetricsRepository extends TenantAwareRepository {
           AND t.status IN ('passed', 'failed')
           AND t."executedAt" < ${period.to}
       ) w
-      WHERE w."executedAt" >= ${period.from} OR w.rank <= ${FLAKY_WINDOW}
+      WHERE w."executedAt" >= ${period.from} OR w.rank <= ${window}
       ORDER BY w."executedAt" ASC`;
   }
 }

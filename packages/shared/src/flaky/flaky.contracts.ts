@@ -15,12 +15,37 @@ import { paginationQuerySchema } from '../common/pagination.js';
  *   dataset row and the same case version; an outcome change right after an
  *   edit of the case is explained by the edit and is not a flip.
  * - Recalculation: derived on every read from the results, never stored.
+ *
+ * The constants are the defaults; since S8-F3 each project may tune them in
+ * its quality configuration ({@link FlakyRules}). The algorithm is the same.
  */
 export const FLAKY_WINDOW = 20;
 export const FLAKY_MIN_EXECUTIONS = 5;
 export const FLAKY_MIN_FLIPS = 2;
 export const FLAKY_MIN_FLIP_RATE = 0.25;
 export const FLAKY_FAILING_TAIL = 3;
+
+/** The tunable numbers of the classifier (S8-F3 project quality configuration). */
+export interface FlakyRules {
+  /** Newest signal results considered per case. */
+  window: number;
+  /** Fewer signal results than this is `insufficient_data`. */
+  minExecutions: number;
+  /** Flips needed (with the rate below) for `flaky`. */
+  minFlips: number;
+  /** Flips / comparisons needed for `flaky`, 0–1. */
+  minFlipRate: number;
+  /** Trailing failures of one row that make a stable failure (`failing`). */
+  failingTail: number;
+}
+
+export const DEFAULT_FLAKY_RULES: FlakyRules = {
+  window: FLAKY_WINDOW,
+  minExecutions: FLAKY_MIN_EXECUTIONS,
+  minFlips: FLAKY_MIN_FLIPS,
+  minFlipRate: FLAKY_MIN_FLIP_RATE,
+  failingTail: FLAKY_FAILING_TAIL,
+};
 
 export const FLAKY_STATUSES = [
   'flaky',
@@ -75,20 +100,23 @@ const ratio = (part: number, whole: number): number | null =>
 
 /**
  * Classifies the window of a test case. Samples may come in any order; only
- * the newest {@link FLAKY_WINDOW} are used.
+ * the newest `rules.window` (default {@link FLAKY_WINDOW}) are used.
  *
- * - `flaky`: at least {@link FLAKY_MIN_FLIPS} flips and a flip rate (flips /
- *   comparisons) of at least {@link FLAKY_MIN_FLIP_RATE};
- * - `failing`: not flaky and the last {@link FLAKY_FAILING_TAIL} results of
+ * - `flaky`: at least `rules.minFlips` flips and a flip rate (flips /
+ *   comparisons) of at least `rules.minFlipRate`;
+ * - `failing`: not flaky and the last `rules.failingTail` results of
  *   the case (or of one dataset row) failed: a stable failure, e.g. a
  *   regression;
  * - `stable`: no failure, or at most one flip that ended passing (fixed);
  * - `suspect`: anything else with both outcomes in the window.
  */
-export function analyzeFlakiness(samples: readonly FlakySample[]): FlakyAnalysis {
+export function analyzeFlakiness(
+  samples: readonly FlakySample[],
+  rules: FlakyRules = DEFAULT_FLAKY_RULES,
+): FlakyAnalysis {
   const window = [...samples]
     .sort((a, b) => time(b.executedAt) - time(a.executedAt))
-    .slice(0, FLAKY_WINDOW)
+    .slice(0, rules.window)
     .reverse();
   const passed = window.filter((sample) => sample.status === 'passed').length;
   const failed = window.length - passed;
@@ -114,16 +142,16 @@ export function analyzeFlakiness(samples: readonly FlakySample[]): FlakyAnalysis
   }
   const failingTail = [...byRow.values()].some(
     (row) =>
-      row.length >= FLAKY_FAILING_TAIL &&
-      row.slice(-FLAKY_FAILING_TAIL).every((sample) => sample.status === 'failed'),
+      row.length >= rules.failingTail &&
+      row.slice(-rules.failingTail).every((sample) => sample.status === 'failed'),
   );
   const flipRate = ratio(flips, comparisons);
   let status: FlakyStatus;
-  if (window.length < FLAKY_MIN_EXECUTIONS) {
+  if (window.length < rules.minExecutions) {
     status = 'insufficient_data';
   } else if (failed === 0) {
     status = 'stable';
-  } else if (flips >= FLAKY_MIN_FLIPS && (flipRate ?? 0) >= FLAKY_MIN_FLIP_RATE) {
+  } else if (flips >= rules.minFlips && (flipRate ?? 0) >= rules.minFlipRate) {
     status = 'flaky';
   } else if (failingTail) {
     status = 'failing';
@@ -223,13 +251,7 @@ export interface FlakyHistoryEntry {
 }
 
 export interface FlakyTestDetailView extends FlakyTestView {
-  rules: {
-    window: number;
-    minExecutions: number;
-    minFlips: number;
-    minFlipRate: number;
-    failingTail: number;
-  };
+  rules: FlakyRules;
   history: FlakyHistoryEntry[];
   marks: FlakyMarkRef[];
 }

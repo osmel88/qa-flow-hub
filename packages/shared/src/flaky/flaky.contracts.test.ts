@@ -72,3 +72,34 @@ describe('flaky detection', () => {
     ).toBe('flaky');
   });
 });
+
+describe('flaky detection with project rules (S8-F3)', () => {
+  const rules = {
+    window: FLAKY_WINDOW,
+    minExecutions: 5,
+    minFlips: 2,
+    minFlipRate: 0.25,
+    failingTail: 3,
+  };
+
+  it('reproduces the default classification with the default rules', () => {
+    for (const pattern of ['PFPF', 'PFPPFPFP', 'PPPPPFFF', 'FFFPPP', 'PPPPPPPPPFPPPPPPPPPP']) {
+      expect(analyzeFlakiness(series(pattern), rules)).toEqual(analyzeFlakiness(series(pattern)));
+    }
+  });
+
+  it('applies the configured minimum, window, flip rate and failing tail', () => {
+    expect(analyzeFlakiness(series('PFPF'), { ...rules, minExecutions: 4 }).status).toBe('flaky');
+    // Window 5: only the newest five results (PPPPP) are read.
+    expect(analyzeFlakiness(series('PFPFPPPPPP'), { ...rules, window: 5 })).toMatchObject({
+      status: 'stable',
+      executions: 5,
+    });
+    // Two flips in nineteen comparisons: suspect by default, flaky at a 10% rate.
+    const rare = series('PPPPPPPPPFPPPPPPPPPP');
+    expect(analyzeFlakiness(rare, { ...rules, minFlipRate: 0.1 }).status).toBe('flaky');
+    expect(analyzeFlakiness(series('PPPPPFFF'), { ...rules, failingTail: 4 }).status).not.toBe(
+      'failing',
+    );
+  });
+});

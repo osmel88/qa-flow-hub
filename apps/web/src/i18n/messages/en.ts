@@ -50,6 +50,7 @@ export const core = {
   'nav.risk': 'Risk',
   'nav.coverageGaps': 'Coverage gaps',
   'nav.qaMetrics': 'QA metrics',
+  'nav.qualitySettings': 'Quality configuration',
   'nav.defects': 'Defects',
   'nav.traceability': 'Traceability',
   'nav.customization': 'Customization',

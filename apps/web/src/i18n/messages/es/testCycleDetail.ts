@@ -18,6 +18,12 @@ export const testCycleDetail: Partial<Record<keyof typeof source, string>> = {
   'testCycleDetail.dates': 'Fechas:',
   'testCycleDetail.cycle': 'ciclo',
   'testCycleDetail.edit': 'Editar',
+  'testCycleDetail.readinessRequired': 'Obligatorio para la preparación de la release',
+  'testCycleDetail.readinessRequiredHelp':
+    'Si se marca, un ciclo sin terminar bloquea la preparación de su release (NO-GO); si no, solo es un aviso.',
+  'testCycleDetail.readinessFact': 'Preparación de la release:',
+  'testCycleDetail.readinessRequiredYes': 'obligatorio (bloquea mientras no termine)',
+  'testCycleDetail.readinessRequiredNo': 'opcional (avisa mientras no termine)',
   'testCycleDetail.cycleDescription': 'Descripción del ciclo',
   'testCycleDetail.saveCycleDescription': 'Guardar descripción del ciclo',
   'testCycleDetail.runs': 'Ejecuciones',

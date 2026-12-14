@@ -543,6 +543,39 @@ export streaming and CSV-injection escaping from S3-F1.
 None directly; it is the consumer that makes S8-F1/F2 visible at portfolio
 level.
 
+### As built
+
+- **No migration**: the existing `(projectId, recordedAt)` and
+  `(releaseId, capturedAt)` indexes serve the batched reads.
+- **API:** `GET /dashboard/organization/portfolio` (`analytics.read`) and
+  `GET /dashboard/organization/portfolio/export.csv` (`analytics.read` +
+  `data.export`, both checked per project). Deviation: the releases list and
+  the trend are part of the portfolio response instead of separate
+  endpoints (one round trip, one authorization pass, one filter set). The
+  existing `GET /dashboard/organization` is unchanged.
+- **Filters** (view and CSV): `projectId`, `from`/`to` (≤ 366 days; day
+  buckets up to 62 days, then weeks), `readiness` (`go`, `go_with_risks`,
+  `no_go`, `insufficient_data`, `not_captured`, `no_release`), `health`,
+  `releaseStatus`. No environment filter (debt 79).
+- **Data:** metrics from the latest S8-F2 quality point of each project
+  (computed by the history worker through the S8-F1 projections with the
+  S8-F3 configuration); open defects live; readiness = latest snapshot of
+  the current release (next open by target date, else last published). Ten
+  batched statements per request, none per project.
+- **Health rules** (`portfolioHealth()` in `packages/shared/src/portfolio`):
+  Critical (blocker/critical defect, critical gap, NO-GO snapshot) → Needs
+  attention (major defect, high gap, flaky test, GO WITH RISKS, failed rate
+  above `readiness.maxFailedRate`) → Insufficient data (not tracked,
+  verdicts below `qaMetrics.minVerdicts`, INSUFFICIENT DATA snapshot) →
+  Healthy. Every fired rule is returned with its numbers.
+- **Missing data** is typed (`Measured<T>`): value, insufficient data
+  (sample/required) or unavailable (`not_tracked_yet`, `no_release`,
+  `not_captured`); the Web and the CSV never show it as 0.
+- **Web:** _Organization analytics_ page (`/analytics/organization`, EN/ES):
+  summary cards, status rules, project table with reasons, releases with
+  drill-down, trend table with interval and tracked projects, CSV export.
+- ADR 0029, course chapter 84, debt entry 79.
+
 ---
 
 ## S8-F5 — Operational Notifications

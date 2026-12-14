@@ -51,6 +51,7 @@ export const core = {
   'nav.coverageGaps': 'Coverage gaps',
   'nav.qaMetrics': 'QA metrics',
   'nav.qualitySettings': 'Quality configuration',
+  'nav.organizationAnalytics': 'Organization analytics',
   'nav.defects': 'Defects',
   'nav.traceability': 'Traceability',
   'nav.customization': 'Customization',

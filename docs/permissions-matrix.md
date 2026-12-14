@@ -446,6 +446,20 @@ Every change is audited with the version and the before/after configuration.
 Another organization or a hidden project answers 404, a project-level revoke 403. A gate environment of another project is rejected (400). The app role
 cannot delete the row.
 
+## Organization analytics (S8-F4)
+
+| Action                                                         | Permission                       |
+| -------------------------------------------------------------- | -------------------------------- |
+| View the portfolio (`GET /dashboard/organization/portfolio`)   | `analytics.read` per project     |
+| Export it (`GET /dashboard/organization/portfolio/export.csv`) | `analytics.read` + `data.export` |
+
+The portfolio lists only the projects where the member holds
+`analytics.read` (organization role, project grant and overrides); belonging
+to the organization is not enough. The CSV additionally drops every project
+where `data.export` is revoked. A hidden or foreign `projectId` filter answers
+404, a visible project without the permission 403. Totals, releases and
+trends are computed only from the visible rows.
+
 ## Test case review & approval (S7-F10)
 
 | Action                                                        | Permission            |

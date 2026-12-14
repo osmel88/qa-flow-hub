@@ -46,6 +46,7 @@ import { coverageGaps } from './coverageGaps';
 import { history } from './history';
 import { qaMetrics } from './qaMetrics';
 import { qualitySettings } from './qualitySettings';
+import { organizationAnalytics } from './organizationAnalytics';
 import { releaseReadiness } from './releaseReadiness';
 import { hierarchy } from './hierarchy';
 import { importScreen } from './importScreen';
@@ -132,6 +133,7 @@ export const screens: Record<string, string | undefined> = {
   ...history,
   ...qaMetrics,
   ...qualitySettings,
+  ...organizationAnalytics,
   ...releaseReadiness,
   ...hierarchy,
   ...importScreen,

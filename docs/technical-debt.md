@@ -1743,3 +1743,30 @@ project.
 - **The flaky window is applied in SQL per request**; projections (S8-F1)
   are invalidated on any settings write, as for any write (debt 76).
 - **Snapshots before S8-F3** (schema 1) show "configuration not recorded".
+
+## 79. Organization analytics: what S8-F4 leaves
+
+S8-F4 (no migration, ADR 0029) adds the organization portfolio, read from the
+latest S8-F2 quality point of each visible project.
+
+- **Freshness follows the history worker** (60 s by default): a write shows
+  on the portfolio after the next pass. Open defects are the only live
+  count. A project the worker has not processed yet is "not tracked yet".
+- **No environment filter:** quality points are per project; an
+  environment dimension would need per-environment points (S8-F2 debt 77).
+- **Readiness is the latest snapshot only:** a release without a manual or
+  publication snapshot is "not captured"; the portfolio never computes a live
+  decision.
+- **Practical limits per request:** 100 releases listed, 20 000 range points
+  and 5 000 range snapshots. The point limit is global, not per project, so a
+  very long range over many busy projects can cut the oldest points of some
+  projects; the weekly buckets above 62 days keep the response small, but
+  the read is not yet down-sampled in SQL.
+- **The trend compares two points** (start and end of the range): a dip in
+  the middle that recovered shows as "stable".
+- **No p95 measurement yet:** the request runs a fixed set of batched
+  statements; the benchmark against the 800 ms target is S8-F6.
+- **The existing `GET /dashboard/organization` is unchanged** and still
+  computes its own counts; folding it into the portfolio is left for later.
+- **No saved views or organization-level thresholds**; health uses each
+  project's own S8-F3 configuration (debt 78 unchanged).

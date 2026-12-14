@@ -161,6 +161,8 @@ import type {
   CreatedInvitationView,
   DashboardSummary,
   OrganizationDashboard,
+  OrganizationPortfolioView,
+  PortfolioQuery,
   ProjectCoverageView,
   ProjectDashboardSummary,
   ProjectDefectsView,
@@ -662,6 +664,16 @@ export const analyticsApi = {
     projectDashboard<ProjectTrendsView>(projectId, 'trends', window),
   organization: (window: AnalyticsWindow) =>
     apiFetch<OrganizationDashboard>(`/dashboard/organization${query({ ...window })}`),
+};
+
+/** Organization analytics (S8-F4): one batched call for every visible project. */
+export const portfolioApi = {
+  get: (filters: PortfolioQuery) =>
+    apiFetch<OrganizationPortfolioView>(
+      `/dashboard/organization/portfolio${query({ ...filters })}`,
+    ),
+  export: (filters: PortfolioQuery) =>
+    apiFetchBlob(`/dashboard/organization/portfolio/export.csv${query({ ...filters })}`),
 };
 
 export const jiraApi = {

@@ -35,6 +35,7 @@ const NAV: ReadonlyArray<{ to: string; label: MessageKey }> = [
   { to: '/risk', label: 'nav.risk' },
   { to: '/coverage-gaps', label: 'nav.coverageGaps' },
   { to: '/qa-metrics', label: 'nav.qaMetrics' },
+  { to: '/analytics/organization', label: 'nav.organizationAnalytics' },
   { to: '/defects', label: 'nav.defects' },
   { to: '/traceability', label: 'nav.traceability' },
   { to: '/customization', label: 'nav.customization' },

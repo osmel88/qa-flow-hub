@@ -65,6 +65,7 @@ import { CoverageGapsPage } from '../pages/CoverageGapsPage';
 import { FlakyTestDetailPage } from '../pages/FlakyTestDetailPage';
 import { QaMetricsPage } from '../pages/QaMetricsPage';
 import { QualitySettingsPage } from '../pages/QualitySettingsPage';
+import { OrganizationAnalyticsPage } from '../pages/OrganizationAnalyticsPage';
 import { ExternalTraceabilityPage } from '../pages/ExternalTraceabilityPage';
 import { TraceabilityPage } from '../pages/TraceabilityPage';
 import { createQueryClient } from './query-client';
@@ -126,6 +127,7 @@ const router = createBrowserRouter([
           { path: '/risk', element: <RiskPage /> },
           { path: '/coverage-gaps', element: <CoverageGapsPage /> },
           { path: '/qa-metrics', element: <QaMetricsPage /> },
+          { path: '/analytics/organization', element: <OrganizationAnalyticsPage /> },
           {
             path: '/exploratory-sessions/:sessionId',
             element: <ExploratorySessionDetailPage />,

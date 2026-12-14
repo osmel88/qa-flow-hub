@@ -7,17 +7,17 @@ are global constants. Stage 8 makes those answers cheap, historical,
 configurable, visible across projects and actionable, and gives the platform
 the operational tooling to prove it.
 
-**Status:** approved (`9e26dae`). S8-F1, S8-F2 and S8-F3 implemented; S8-F4 not
+**Status:** approved (`9e26dae`). S8-F1 to S8-F5 implemented; S8-F6 not
 started, awaiting approval.
 
-| Phase | Status                       |
-| ----- | ---------------------------- |
-| S8-F1 | implemented (see As built)   |
-| S8-F2 | implemented (see As built)   |
-| S8-F3 | implemented (see As built)   |
-| S8-F4 | not started — needs approval |
-| S8-F5 | not started                  |
-| S8-F6 | not started                  |
+| Phase | Status                     |
+| ----- | -------------------------- |
+| S8-F1 | implemented (see As built) |
+| S8-F2 | implemented (see As built) |
+| S8-F3 | implemented (see As built) |
+| S8-F4 | implemented (see As built) |
+| S8-F5 | implemented (see As built) |
+| S8-F6 | not started                |
 
 ## Rules for the whole stage
 
@@ -659,6 +659,47 @@ of their own action, and a disabled category records `skipped`
 
 74 (no reminders for open reviews), 75 (no notification when a gap appears,
 no expiry reminders).
+
+### As built
+
+- **Migration** `20270711100000_operational_notifications`: four
+  `NotificationType` values, `notification_preferences.qualityAlerts`
+  (default `true`), `notifications.readAt`, and `automatic` as a readiness
+  snapshot trigger. No backfill.
+- **Trigger:** the history worker publishes `project.history.refreshed`
+  after each project pass; `QualityAlertsService` scans that project. Expiries
+  and stale reviews are therefore checked at least daily (the worker's daily
+  visit) and on every change.
+- **Types and recipients:** critical gap → members with `risk.manage` +
+  `analytics.read`; expiring acceptance → the accepting user, or those
+  members if the user left or lost the permission; readiness degraded →
+  members with `releases.manage` + `analytics.read` and the release creator;
+  stale review → pending reviewers and the submitter who still see the
+  project. Deviation: a critical gap alerts for the whole project, not only
+  an open release's scope (gaps are not release-scoped).
+- **Dedupe:** `{type}:{organizationId}:{occurrenceId}:{userId}` on the
+  existing unique ledger key (the organization id makes it per tenant, so no
+  new index). Occurrences: gap event, acceptance, readiness snapshot, review
+  round. 24-hour cool-down for a critical gap reopening.
+- **Readiness:** the scan stores an `automatic` snapshot when an open
+  release's live decision differs from its latest snapshot, then alerts on
+  GO → GO WITH RISKS, GO → NO-GO, GO WITH RISKS → NO-GO only. The first
+  observation of an open release stores a baseline `automatic` snapshot.
+  The S8-F4 portfolio ignores `automatic` snapshots (its readiness stays the
+  latest manual or publication snapshot); release detail and the quality
+  trend list them.
+- **Settings:** `alerts.acceptanceExpiryNoticeDays` (7) and
+  `alerts.reviewStaleDays` (5) in the S8-F3 configuration.
+- **Delivery:** existing ledger/outbox; re-checked at delivery (inactive,
+  no access, `alert_obsolete`, preferences). No actor exists for these
+  scan-made alerts; a manual readiness capture does not alert its author.
+- **API:** `PATCH /notifications/:id/read` (own rows), `category` filter on
+  `GET /notifications`, `readAt`/`projectId`/`link` on each row.
+- **Web:** Notifications shows icon, localized title and description,
+  project, read state, contextual link, category filter (EN/ES); Profile has
+  the _Quality alerts_ toggle; Quality configuration has an _Alerts_ section;
+  Coverage gaps reads `type`/`severity` from the link.
+- ADR 0030, course chapter 85, debt entry 80.
 
 ---
 

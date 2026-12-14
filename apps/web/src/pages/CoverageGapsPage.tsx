@@ -63,16 +63,27 @@ export function gapReason(gap: CoverageGapView): string {
 }
 
 /** Coverage gap detection (S7-F11): derived, filterable list plus the project settings. */
+function oneOf<T extends string>(values: readonly T[], value: string | null): T | '' {
+  return values.find((candidate) => candidate === value) ?? '';
+}
+
 export function CoverageGapsPage(): React.JSX.Element {
   const { activeProjectId } = useProject();
   const projectId = activeProjectId ?? '';
   const [params, setParams] = useSearchParams();
-  const [type, setType] = useState<CoverageGapType | ''>('');
-  const [severity, setSeverity] = useState<CoverageGapSeverity | ''>('');
+  // A notification link may preset these (S8-F5); the URL is only read once.
+  const [type, setType] = useState<CoverageGapType | ''>(() =>
+    oneOf(COVERAGE_GAP_TYPES, params.get('type')),
+  );
+  const [severity, setSeverity] = useState<CoverageGapSeverity | ''>(() =>
+    oneOf(COVERAGE_GAP_SEVERITIES, params.get('severity')),
+  );
   const [entityType, setEntityType] = useState<CoverageGapEntityType | ''>('');
   const [riskLevel, setRiskLevel] = useState<RiskLevel | ''>('');
   const [environmentId, setEnvironmentId] = useState('');
-  const [acceptance, setAcceptance] = useState<'accepted' | 'unaccepted' | ''>('');
+  const [acceptance, setAcceptance] = useState<'accepted' | 'unaccepted' | ''>(() =>
+    oneOf(['accepted', 'unaccepted'] as const, params.get('acceptance')),
+  );
   const { can } = useProjectPermissions(projectId);
   const scope = Object.fromEntries(
     SCOPE_PARAMS.flatMap((key) => {

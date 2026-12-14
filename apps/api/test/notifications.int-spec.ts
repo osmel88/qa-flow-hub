@@ -509,6 +509,7 @@ describe('email notifications', () => {
         defectAssignments: true,
         statusChanges: true,
         testCaseReviews: true,
+        qualityAlerts: true,
         updatedAt: null,
       });
 

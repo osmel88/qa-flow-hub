@@ -20,6 +20,9 @@ export const profile: Partial<Record<keyof typeof source, string>> = {
   'profile.testCaseReviews': 'Revisiones de casos de prueba',
   'profile.whenAReviewConcernsYou':
     'Cuando te piden revisar un caso de prueba, o un caso que enviaste o escribiste se aprueba o necesita cambios.',
+  'profile.qualityAlerts': 'Alertas de calidad',
+  'profile.qualityAlertsHint':
+    'Gaps de cobertura críticos, aceptaciones de gaps a punto de caducar y releases cuya readiness empeora, en los proyectos que gestionas. Los recordatorios de revisiones atrasadas siguen "Revisiones de casos de prueba".',
   'profile.couldNotSaveThePreference': 'No se pudo guardar la preferencia.',
   'profile.notificationPreferences': 'Preferencias de notificación',
   'profile.theseApplyToYourAccount':

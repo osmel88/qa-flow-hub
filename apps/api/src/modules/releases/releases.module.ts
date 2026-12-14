@@ -59,6 +59,11 @@ import { ReleasesService } from './releases.service';
     ReleaseApprovalsService,
     ReleaseApprovalsRepository,
   ],
-  exports: [ReleasesService, QualityGatesService, ReleaseApprovalsService],
+  exports: [
+    ReleasesService,
+    QualityGatesService,
+    ReleaseApprovalsService,
+    ReleaseReadinessSnapshotsService,
+  ],
 })
 export class ReleasesModule {}

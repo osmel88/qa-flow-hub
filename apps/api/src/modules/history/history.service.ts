@@ -31,6 +31,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { TenantContextService } from '../../database/tenant-context.service';
 import { NotFoundError, ValidationError } from '../../errors';
+import { DomainEventsPublisher } from '../../events/domain-events';
 import {
   CoverageGapsService,
   GapEventRow,
@@ -85,6 +86,7 @@ export class HistoryService {
     private readonly tenant: TenantContextService,
     private readonly config: AppConfigService,
     private readonly quality: QualitySettingsService,
+    private readonly events: DomainEventsPublisher,
   ) {}
 
   /** One worker pass: claim due projects, run their passes under their tenant. */
@@ -101,8 +103,14 @@ export class HistoryService {
       const ok = await this.tenant.runForOrganization(row.organizationId, () =>
         this.refreshSafely(row.projectId),
       );
-      if (ok) refreshed += 1;
-      else failed += 1;
+      if (ok) {
+        refreshed += 1;
+        // After the commit, outside the pass: an alert failure never fails history.
+        await this.events.publish('project.history.refreshed', {
+          organizationId: row.organizationId,
+          projectId: row.projectId,
+        });
+      } else failed += 1;
     }
     return { claimed: claimed.length, refreshed, failed };
   }

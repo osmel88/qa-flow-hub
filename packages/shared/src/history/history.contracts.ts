@@ -110,7 +110,8 @@ export function rangeBuckets(
 // ---------------------------------------------------------------------------
 
 /** `released`: captured by the publication itself; `manual`: on demand. */
-export const READINESS_SNAPSHOT_TRIGGERS = ['released', 'manual'] as const;
+/** `automatic`: written by the S8-F5 alert scan when an open release's decision changes. */
+export const READINESS_SNAPSHOT_TRIGGERS = ['released', 'manual', 'automatic'] as const;
 export type ReadinessSnapshotTrigger = (typeof READINESS_SNAPSHOT_TRIGGERS)[number];
 
 /**

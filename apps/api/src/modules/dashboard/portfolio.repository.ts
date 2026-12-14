@@ -140,7 +140,11 @@ export class PortfolioRepository extends TenantAwareRepository {
       ) latest`;
   }
 
-  /** The latest readiness snapshot of each release, with its reason codes only. */
+  /**
+   * The latest manual or publication snapshot of each release, with its reason
+   * codes only. `automatic` snapshots (S8-F5 alert scan) stay out of the
+   * portfolio, so its readiness keeps the S8-F4 meaning.
+   */
   latestSnapshots(tx: PrismaTransaction, releaseIds: readonly string[]): Promise<SnapshotRow[]> {
     if (releaseIds.length === 0) return Promise.resolve([]);
     const org = this.organizationId;
@@ -153,6 +157,7 @@ export class PortfolioRepository extends TenantAwareRepository {
         SELECT DISTINCT ON (l."releaseId") l.id
         FROM release_readiness_snapshots l
         WHERE l."organizationId" = ${org} AND l."releaseId" = ANY(${[...releaseIds]}::text[])
+          AND l.trigger <> 'automatic'
         ORDER BY l."releaseId", l."capturedAt" DESC, l.id DESC
       ) latest ON latest.id = s.id
       WHERE s."organizationId" = ${org}`;
@@ -160,7 +165,11 @@ export class PortfolioRepository extends TenantAwareRepository {
 
   snapshotsInRange(tx: PrismaTransaction, ids: readonly string[], since: Date, until: Date) {
     return tx.releaseReadinessSnapshot.findMany({
-      where: this.scope({ projectId: { in: [...ids] }, capturedAt: { gte: since, lt: until } }),
+      where: this.scope({
+        projectId: { in: [...ids] },
+        capturedAt: { gte: since, lt: until },
+        trigger: { not: 'automatic' },
+      }),
       select: { capturedAt: true, decision: true },
       orderBy: { capturedAt: 'asc' },
       take: SNAPSHOT_LIMIT,

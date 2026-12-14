@@ -25,7 +25,23 @@ export interface ProjectQualityConfig {
   readiness: ReadinessSettings;
   flaky: FlakyRules;
   qaMetrics: QaMetricsSettings;
+  /** Operational notifications (S8-F5). */
+  alerts: QualityAlertSettings;
 }
+
+/**
+ * When the quality alerts of S8-F5 fire: how many days before its expiry an
+ * acceptance is announced, and after how many days an open review is stale.
+ */
+export interface QualityAlertSettings {
+  acceptanceExpiryNoticeDays: number;
+  reviewStaleDays: number;
+}
+
+export const DEFAULT_QUALITY_ALERT_SETTINGS: QualityAlertSettings = {
+  acceptanceExpiryNoticeDays: 7,
+  reviewStaleDays: 5,
+};
 
 export const DEFAULT_PROJECT_QUALITY_CONFIG: ProjectQualityConfig = {
   readiness: {
@@ -34,6 +50,7 @@ export const DEFAULT_PROJECT_QUALITY_CONFIG: ProjectQualityConfig = {
   },
   flaky: { ...DEFAULT_FLAKY_RULES },
   qaMetrics: { ...DEFAULT_QA_METRICS_SETTINGS },
+  alerts: { ...DEFAULT_QUALITY_ALERT_SETTINGS },
 };
 
 /** Accepted ranges, shared by the API validation and the Web form. */
@@ -54,6 +71,10 @@ export const QUALITY_LIMITS = {
     minVerdicts: { min: 1, max: 1000 },
     minExecutedForDensity: { min: 1, max: 10_000 },
     defaultWindowDays: { min: 1, max: 366 },
+  },
+  alerts: {
+    acceptanceExpiryNoticeDays: { min: 1, max: 90 },
+    reviewStaleDays: { min: 1, max: 90 },
   },
 } as const;
 
@@ -115,11 +136,20 @@ export const qaMetricsSettingsSchema = z
   })
   .strict();
 
+export const qualityAlertSettingsSchema = z
+  .object({
+    acceptanceExpiryNoticeDays: int(QUALITY_LIMITS.alerts.acceptanceExpiryNoticeDays),
+    reviewStaleDays: int(QUALITY_LIMITS.alerts.reviewStaleDays),
+  })
+  .strict();
+
+/** `alerts` may be omitted by clients written before S8-F5; it then takes the defaults. */
 export const projectQualityConfigSchema = z
   .object({
     readiness: readinessSettingsSchema,
     flaky: flakyRulesSchema,
     qaMetrics: qaMetricsSettingsSchema,
+    alerts: qualityAlertSettingsSchema.default(DEFAULT_QUALITY_ALERT_SETTINGS),
   })
   .strict();
 
@@ -164,6 +194,11 @@ export function readQualityConfig(raw: unknown): ProjectQualityConfig {
       qaMetricsSettingsSchema,
       value['qaMetrics'],
       DEFAULT_PROJECT_QUALITY_CONFIG.qaMetrics,
+    ),
+    alerts: section(
+      qualityAlertSettingsSchema,
+      value['alerts'],
+      DEFAULT_PROJECT_QUALITY_CONFIG.alerts,
     ),
   };
 }

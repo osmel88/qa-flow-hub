@@ -279,6 +279,10 @@ enum NotificationType {
   test_case_review_requested
   test_case_review_changes_requested
   test_case_review_approved
+  coverage_gap_critical_opened
+  coverage_gap_acceptance_expiring
+  release_readiness_degraded
+  test_case_review_stale
 }
 
 /// S2-F11. Mirrors the provider's subscription lifecycle (Stripe's names).
@@ -1315,6 +1319,8 @@ model Notification {
   /// Non-sensitive context: entity type and id, keys, actor id. Never a token,
   /// never a rendered body.
   metadata          Json?
+  /// S8-F5: when the recipient marked it read.
+  readAt            DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1339,6 +1345,8 @@ model NotificationPreference {
   defectAssignments  Boolean @default(true)
   statusChanges      Boolean @default(true)
   testCaseReviews    Boolean @default(true)
+  /// S8-F5: coverage gap, acceptance expiry and readiness alerts.
+  qualityAlerts      Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2885,7 +2893,8 @@ model ProjectionState {
 }
 
 /// S8-F2: the readiness view of a release frozen at publication (`released`)
-/// or on demand (`manual`), with the settings in force. Append-only: a
+/// or on demand (`manual`), or by the S8-F5 alert scan when the decision of
+/// an open release changes (`automatic`), with the settings in force. Append-only: a
 /// trigger refuses UPDATE and the app role cannot DELETE.
 model ReleaseReadinessSnapshot {
   id             String       @id @default(cuid())

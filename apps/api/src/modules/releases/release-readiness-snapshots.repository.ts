@@ -50,6 +50,19 @@ export class ReleaseReadinessSnapshotsRepository extends TenantAwareRepository {
     });
   }
 
+  /** Serializes automatic observations of one release across replicas (S8-F5). */
+  async lockRelease(releaseId: string, tx: PrismaTransaction): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`readiness-observe:${releaseId}`}, 0))`;
+  }
+
+  latestDecision(releaseId: string, tx: PrismaTransaction) {
+    return tx.releaseReadinessSnapshot.findFirst({
+      where: this.scope({ releaseId }),
+      orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
+      select: { decision: true },
+    });
+  }
+
   userName(id: string, tx: PrismaTransaction) {
     return tx.user.findFirst({ where: { id }, select: { fullName: true } });
   }

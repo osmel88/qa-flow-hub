@@ -55,7 +55,7 @@ test('an owner sees the invitation mail in the mock outbox and tunes preferences
     await page.getByRole('link', { name: 'Notifications' }).click();
     await page.getByLabel('Scope').selectOption('organization');
     const row = page.getByRole('row', { name: new RegExp(invitee) });
-    await expect(row).toContainText('organization invitation');
+    await expect(row).toContainText('Organization invitation');
     await expect(row.locator('.ui-badge')).toHaveText('sent');
 
     const outbox = page.getByRole('region', { name: /Mock outbox/ });

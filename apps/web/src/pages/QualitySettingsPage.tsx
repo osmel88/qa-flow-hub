@@ -41,7 +41,7 @@ export function qualityErrors(config: ProjectQualityConfig): Record<string, stri
     const error = rangeError(value, range, integer);
     if (error !== undefined) errors[key] = error;
   };
-  const { readiness, flaky, qaMetrics } = config;
+  const { readiness, flaky, qaMetrics, alerts } = config;
   check('readiness.minVerdicts', readiness.minVerdicts, QUALITY_LIMITS.readiness.minVerdicts);
   check(
     'readiness.maxFailedRate',
@@ -74,6 +74,12 @@ export function qualityErrors(config: ProjectQualityConfig): Record<string, stri
     qaMetrics.defaultWindowDays,
     QUALITY_LIMITS.qaMetrics.defaultWindowDays,
   );
+  check(
+    'alerts.acceptanceExpiryNoticeDays',
+    alerts.acceptanceExpiryNoticeDays,
+    QUALITY_LIMITS.alerts.acceptanceExpiryNoticeDays,
+  );
+  check('alerts.reviewStaleDays', alerts.reviewStaleDays, QUALITY_LIMITS.alerts.reviewStaleDays);
   return errors;
 }
 
@@ -168,7 +174,7 @@ function QualityForm({
   const errors = qualityErrors(draft);
   const valid = Object.keys(errors).length === 0;
 
-  const number = <S extends 'readiness' | 'flaky' | 'qaMetrics'>(
+  const number = <S extends 'readiness' | 'flaky' | 'qaMetrics' | 'alerts'>(
     section: S,
     field: keyof ProjectQualityConfig[S] & string,
     step = 1,
@@ -303,6 +309,13 @@ function QualityForm({
         {number('qaMetrics', 'minVerdicts')}
         {number('qaMetrics', 'minExecutedForDensity')}
         {number('qaMetrics', 'defaultWindowDays')}
+      </div>
+
+      <h3>{t('qualitySettings.section.alerts')}</h3>
+      <p className="muted">{t('qualitySettings.section.alertsHelp')}</p>
+      <div className="form-grid">
+        {number('alerts', 'acceptanceExpiryNoticeDays')}
+        {number('alerts', 'reviewStaleDays')}
       </div>
 
       {editable && (

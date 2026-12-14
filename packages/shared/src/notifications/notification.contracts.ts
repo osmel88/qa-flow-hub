@@ -12,6 +12,11 @@ export const NOTIFICATION_TYPES = [
   'test_case_review_requested',
   'test_case_review_changes_requested',
   'test_case_review_approved',
+  // Operational quality alerts (S8-F5).
+  'coverage_gap_critical_opened',
+  'coverage_gap_acceptance_expiring',
+  'release_readiness_degraded',
+  'test_case_review_stale',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -30,6 +35,7 @@ export const NOTIFICATION_CATEGORIES = [
   'defect_assignments',
   'status_changes',
   'test_case_reviews',
+  'quality_alerts',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -44,6 +50,10 @@ export const NOTIFICATION_CATEGORY_BY_TYPE: Record<NotificationType, Notificatio
   test_case_review_requested: 'test_case_reviews',
   test_case_review_changes_requested: 'test_case_reviews',
   test_case_review_approved: 'test_case_reviews',
+  coverage_gap_critical_opened: 'quality_alerts',
+  coverage_gap_acceptance_expiring: 'quality_alerts',
+  release_readiness_degraded: 'quality_alerts',
+  test_case_review_stale: 'test_case_reviews',
 };
 
 export const OPTIONAL_NOTIFICATION_CATEGORIES = [
@@ -51,6 +61,7 @@ export const OPTIONAL_NOTIFICATION_CATEGORIES = [
   'defect_assignments',
   'status_changes',
   'test_case_reviews',
+  'quality_alerts',
 ] as const satisfies readonly NotificationCategory[];
 export type OptionalNotificationCategory = (typeof OPTIONAL_NOTIFICATION_CATEGORIES)[number];
 
@@ -60,6 +71,8 @@ export const NOTIFICATION_SKIP_REASONS = [
   'recipient_inactive',
   'recipient_no_access',
   'duplicate',
+  /** A quality alert whose subject went away before delivery (acceptance revoked, review closed). */
+  'alert_obsolete',
 ] as const;
 export type NotificationSkipReason = (typeof NOTIFICATION_SKIP_REASONS)[number];
 
@@ -69,6 +82,7 @@ export const notificationStatusSchema = z.enum(NOTIFICATION_STATUSES);
 export const listNotificationsQuerySchema = paginationQuerySchema.extend({
   type: notificationTypeSchema.optional(),
   status: notificationStatusSchema.optional(),
+  category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   /**
    * `mine` (default) lists what was addressed to the caller. `organization`
    * lists every message of the active organization and is reserved to owners
@@ -85,6 +99,7 @@ export const updateNotificationPreferencesSchema = z
     defectAssignments: z.boolean().optional(),
     statusChanges: z.boolean().optional(),
     testCaseReviews: z.boolean().optional(),
+    qualityAlerts: z.boolean().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
@@ -98,8 +113,13 @@ export interface NotificationPreferencesView {
   defectAssignments: boolean;
   statusChanges: boolean;
   testCaseReviews: boolean;
+  qualityAlerts: boolean;
   updatedAt: string | null;
 }
+
+/** `PATCH /notifications/:id/read`: the recipient marks one of their notifications. */
+export const markNotificationReadSchema = z.object({ read: z.boolean() }).strict();
+export type MarkNotificationReadInput = z.infer<typeof markNotificationReadSchema>;
 
 /** What the API returns about a message: the fact and its fate, never the body. */
 export interface NotificationView {
@@ -121,6 +141,15 @@ export interface NotificationView {
   failureReason: string | null;
   skipReason: string | null;
   metadata: Record<string, string>;
+  /** When the recipient marked it read; null while unread. */
+  readAt: string | null;
+  /** The project the message is about, when there is one. */
+  projectId: string | null;
+  /**
+   * Web path of the subject (S8-F5), inside `projectId`. Null when the type
+   * has no page, or the caller can no longer see the project.
+   */
+  link: string | null;
 }
 
 /**

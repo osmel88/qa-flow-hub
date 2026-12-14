@@ -135,4 +135,69 @@ describe('email templates', () => {
     expect(approved.subject).toBe('[Shop] Approved: SHOP-C-1 — Pay (version 2)');
     expect(approved.html).toContain('href="https://app.local/test-cases/c1"');
   });
+
+  describe('quality alerts (S8-F5)', () => {
+    const base = { recipientName: 'Ada', organizationName: 'Acme', projectName: 'Website' };
+
+    it('renders a critical gap with its entity, type, reason and link', () => {
+      const mail = renderEmail('coverage_gap_critical_opened', {
+        ...base,
+        gapType: 'critical_risk_uncovered',
+        entityLabel: 'REQ-1 — Login',
+        reason: 'no linked test cases',
+        occurrence: 'escalated',
+        detectedAt: expiresAt,
+        gapsUrl: 'https://app.local/coverage-gaps?severity=critical',
+      });
+      expect(mail.subject).toBe('[Website] Critical coverage gap: REQ-1 — Login');
+      expect(mail.text).toContain('A coverage gap became critical in Acme / Website');
+      expect(mail.text).toContain('critical risk uncovered');
+      expect(mail.text).toContain('2026-10-01 12:30 UTC');
+      expect(mail.html).toContain('href="https://app.local/coverage-gaps?severity=critical"');
+    });
+
+    it('renders an expiring acceptance with its author and date', () => {
+      const mail = renderEmail('coverage_gap_acceptance_expiring', {
+        ...base,
+        gapType: 'requirement_uncovered',
+        entityLabel: 'REQ-2 — Export',
+        acceptedByName: 'Grace',
+        expiresAt,
+        gapsUrl: 'https://app.local/coverage-gaps',
+      });
+      expect(mail.subject).toContain('Gap acceptance expires 2026-10-01 12:30 UTC');
+      expect(mail.text).toContain('accepted by Grace');
+    });
+
+    it('renders a readiness degradation with both decisions and the findings', () => {
+      const mail = renderEmail('release_readiness_degraded', {
+        ...base,
+        releaseName: 'R1 (1.0)',
+        fromDecision: 'go',
+        toDecision: 'no_go',
+        findings: 'A required quality gate failed',
+        capturedAt: expiresAt,
+        releaseUrl: 'https://app.local/releases/rel_1',
+      });
+      expect(mail.subject).toBe('[Website] Release R1 (1.0) readiness: GO → NO-GO');
+      expect(mail.text).toContain('Main findings: A required quality gate failed');
+    });
+
+    it('words a stale review for the reviewer and the submitter', () => {
+      const vars = {
+        ...base,
+        caseTitle: 'TC-1 — Checkout',
+        version: 2,
+        daysOpen: 6,
+        caseUrl: 'https://app.local/test-cases/tc_1',
+      };
+      const reviewer = renderEmail('test_case_review_stale', { ...vars, role: 'reviewer' });
+      const submitter = renderEmail('test_case_review_stale', { ...vars, role: 'submitter' });
+      expect(reviewer.subject).toBe(
+        '[Website] Review open for 6 days: TC-1 — Checkout (version 2)',
+      );
+      expect(reviewer.text).toContain('still waits for your decision');
+      expect(submitter.text).toContain('The review you requested');
+    });
+  });
 });

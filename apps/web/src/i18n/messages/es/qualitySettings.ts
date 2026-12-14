@@ -81,6 +81,15 @@ export const qualitySettings = {
   'qualitySettings.qaMetrics.defaultWindowDays': 'Periodo por defecto (días)',
   'qualitySettings.qaMetrics.defaultWindowDaysHelp':
     'Se usa cuando no se eligen fechas; también es la ventana de ejecución de la tendencia de calidad.',
+  'qualitySettings.section.alerts': 'Alertas de calidad',
+  'qualitySettings.section.alertsHelp':
+    'Cuándo el proyecto envía notificaciones operativas. Cada persona puede desactivarlas en su perfil.',
+  'qualitySettings.alerts.acceptanceExpiryNoticeDays': 'Aviso de caducidad de aceptaciones (días)',
+  'qualitySettings.alerts.acceptanceExpiryNoticeDaysHelp':
+    'Cuántos días antes de que caduque una aceptación temporal de un gap se avisa a quien la aceptó (o a quienes gestionan el riesgo).',
+  'qualitySettings.alerts.reviewStaleDays': 'Revisión atrasada a partir de (días)',
+  'qualitySettings.alerts.reviewStaleDaysHelp':
+    'Una revisión de caso de prueba abierta se recuerda a sus revisores pendientes y a quien la envió pasados estos días.',
   'qualitySettings.section.other': 'Riesgo, gaps de cobertura y revisión',
   'qualitySettings.section.otherHelp':
     'Estas configuraciones mantienen sus propios formularios y permisos; se muestran aquí para tener todas las reglas de calidad del proyecto en un solo lugar.',

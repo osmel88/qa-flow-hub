@@ -594,6 +594,11 @@ export const notificationsApi = {
     apiFetch<NotificationView>(`/notifications/${encodeURIComponent(id)}/retry`, {
       method: 'POST',
     }),
+  markRead: (id: string, read: boolean) =>
+    apiFetch<NotificationView>(`/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+      body: { read },
+    }),
 };
 
 export const attachmentsApi = {

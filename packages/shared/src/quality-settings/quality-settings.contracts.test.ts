@@ -45,6 +45,7 @@ describe('project quality configuration', () => {
         minExecutedForDensity: QA_METRICS_MIN_EXECUTED_FOR_DENSITY,
         defaultWindowDays: 30,
       },
+      alerts: { acceptanceExpiryNoticeDays: 7, reviewStaleDays: 5 },
     });
     expect(projectQualityConfigSchema.safeParse(config()).success).toBe(true);
   });

@@ -16,6 +16,7 @@ import {
   Paginated,
   UpdateNotificationPreferencesInput,
   buildPaginationMeta,
+  notificationLink,
   ORGANIZATION_CAPABILITY_ROLES,
 } from '@qa-flow-hub/shared';
 import { AppConfigService } from '../../config/app-config.service';
@@ -51,7 +52,7 @@ const OPERATOR_ROLES = new Set<string>(ORGANIZATION_CAPABILITY_ROLES.inspectNoti
 const NOTIFIED_DEFECT_STATUSES = new Set(['resolved', 'closed', 'rejected', 'reopened']);
 
 /** Who a message is for, once the id has been turned into an address. */
-interface Recipient {
+export interface Recipient {
   userId: string | null;
   email: string;
   fullName: string;
@@ -62,7 +63,7 @@ interface Recipient {
  * provider. Built by the listener for its event; from here on nothing is
  * event-specific.
  */
-interface Plan<T extends NotificationType> {
+export interface Plan<T extends NotificationType> {
   type: T;
   organizationId: string | null;
   recipient: Recipient;
@@ -90,6 +91,7 @@ const PREFERENCE_FIELD: Record<OptionalNotificationCategory, keyof NotificationP
   defect_assignments: 'defectAssignments',
   status_changes: 'statusChanges',
   test_case_reviews: 'testCaseReviews',
+  quality_alerts: 'qualityAlerts',
 };
 
 /**
@@ -465,6 +467,16 @@ export class NotificationsService {
     }
   }
 
+  /**
+   * Entry point for producers that are not domain-event listeners — the S8-F5
+   * quality alert scan. Same pipeline as every listener: ledger row first,
+   * dedupe on its key, skip rules, first attempt, outbox for the rest. Returns
+   * false when the key was already recorded.
+   */
+  announce<T extends NotificationType>(plan: Plan<T>): Promise<boolean> {
+    return this.deliver(plan);
+  }
+
   // --- Pipeline --------------------------------------------------------------
 
   /**
@@ -476,7 +488,7 @@ export class NotificationsService {
    * Skips are recorded too. "Why did I not get that email?" is a support
    * question, and the answer should be in the ledger, not in a log line.
    */
-  private async deliver<T extends NotificationType>(plan: Plan<T>): Promise<void> {
+  private async deliver<T extends NotificationType>(plan: Plan<T>): Promise<boolean> {
     const rendered: RenderedEmail = renderEmail(plan.type, plan.vars);
     const row = await this.notifications.createPending({
       organizationId: plan.organizationId,
@@ -492,9 +504,10 @@ export class NotificationsService {
     });
     if (row === null) {
       this.logger.debug(`Duplicate suppressed: ${plan.dedupeKey}`);
-      return;
+      return false;
     }
     await this.attempt(row, rendered);
+    return true;
   }
 
   /**
@@ -573,6 +586,9 @@ export class NotificationsService {
     ) {
       return 'recipient_no_access';
     }
+    if (row.organizationId !== null && !(await this.stillRelevant(row, row.organizationId))) {
+      return 'alert_obsolete';
+    }
 
     const preference = await this.notifications.findPreference(row.recipientUserId);
     if (preference === null) return null; // defaults: everything on
@@ -581,6 +597,25 @@ export class NotificationsService {
       return 'category_disabled';
     }
     return null;
+  }
+
+  /** S8-F5: an expiry notice needs a live acceptance; a stale-review notice an open round. */
+  private async stillRelevant(row: Notification, organizationId: string): Promise<boolean> {
+    const metadata = metadataOf(row);
+    if (row.type === 'coverage_gap_acceptance_expiring') {
+      const id = metadata['acceptanceId'];
+      return id === undefined || (await this.notifications.acceptanceActive(organizationId, id));
+    }
+    if (row.type === 'test_case_review_stale') {
+      const reviewId = metadata['reviewId'];
+      if (reviewId === undefined) return true;
+      return this.notifications.reviewAwaits(
+        organizationId,
+        reviewId,
+        metadata['role'] === 'reviewer' ? row.recipientUserId : null,
+      );
+    }
+    return true;
   }
 
   // --- Outbox ----------------------------------------------------------------
@@ -671,7 +706,45 @@ export class NotificationsService {
       query.scope === 'organization'
         ? await this.notifications.listForOrganization(query)
         : await this.notifications.listForRecipient(caller.userId, query);
-    return { data: items.map(toView), meta: buildPaginationMeta(query, total) };
+    const links = this.linker(caller.userId);
+    const data: NotificationView[] = [];
+    for (const item of items) data.push(toView(item, await links(item)));
+    return { data, meta: buildPaginationMeta(query, total) };
+  }
+
+  /** `PATCH /notifications/:id/read`: only the recipient, only in the active organization. */
+  async markRead(userId: string, id: string, read: boolean): Promise<NotificationView> {
+    const row = await this.notifications.findOwn(id, userId);
+    if (row === null) throw new NotFoundError('Notification');
+    const updated =
+      read === (row.readAt !== null)
+        ? row
+        : await this.notifications.setReadAt(row.id, read ? new Date() : null);
+    return toView(updated, await this.linker(userId)(updated));
+  }
+
+  /**
+   * Resolves the Web link of a row for `userId`, asking once per project
+   * whether they can still see it: a link is never handed to someone the
+   * project is hidden from, even on their own old notification.
+   */
+  private linker(userId: string): (row: Notification) => Promise<string | null> {
+    const visible = new Map<string, boolean>();
+    return async (row) => {
+      const metadata = metadataOf(row);
+      const projectId = metadata['projectId'];
+      if (projectId === undefined || row.organizationId === null) return null;
+      let canSee = visible.get(projectId);
+      if (canSee === undefined) {
+        canSee = await this.notifications.recipientCanSeeProject(
+          row.organizationId,
+          userId,
+          projectId,
+        );
+        visible.set(projectId, canSee);
+      }
+      return canSee ? notificationLink(row.type, metadata) : null;
+    };
   }
 
   /**
@@ -733,6 +806,7 @@ export class NotificationsService {
         : { defectAssignments: input.defectAssignments }),
       ...(input.statusChanges === undefined ? {} : { statusChanges: input.statusChanges }),
       ...(input.testCaseReviews === undefined ? {} : { testCaseReviews: input.testCaseReviews }),
+      ...(input.qualityAlerts === undefined ? {} : { qualityAlerts: input.qualityAlerts }),
     });
     const after = toPreferencesView(updated);
     await this.audit.record({
@@ -776,7 +850,7 @@ function redactLinks(body: string): string {
   return body.replace(/(https?:\/\/[^\s"'<>?]+)\?[^\s"'<>]*/g, '$1?[redacted]');
 }
 
-function toView(row: Notification): NotificationView {
+function toView(row: Notification, link: string | null = null): NotificationView {
   const type = row.type;
   return {
     id: row.id,
@@ -796,6 +870,9 @@ function toView(row: Notification): NotificationView {
     failureReason: row.failureReason,
     skipReason: row.skipReason,
     metadata: isStringRecord(row.metadata) ? row.metadata : {},
+    readAt: row.readAt?.toISOString() ?? null,
+    projectId: metadataOf(row)['projectId'] ?? null,
+    link,
   };
 }
 
@@ -816,6 +893,7 @@ function toPreferencesView(row: NotificationPreference | null): NotificationPref
         defectAssignments: true,
         statusChanges: true,
         testCaseReviews: true,
+        qualityAlerts: true,
         updatedAt: null,
       }
     : {
@@ -824,6 +902,7 @@ function toPreferencesView(row: NotificationPreference | null): NotificationPref
         defectAssignments: row.defectAssignments,
         statusChanges: row.statusChanges,
         testCaseReviews: row.testCaseReviews,
+        qualityAlerts: row.qualityAlerts,
         updatedAt: row.updatedAt.toISOString(),
       };
 }

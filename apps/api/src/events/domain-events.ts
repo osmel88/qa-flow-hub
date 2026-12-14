@@ -101,6 +101,15 @@ export interface TestCaseReviewClosedEvent {
   comment: string | null;
 }
 
+/**
+ * A history pass of a project committed (S8-F2); the S8-F5 alert scan looks
+ * at what it recorded. Emitted by the worker, never by a request.
+ */
+export interface ProjectHistoryRefreshedEvent {
+  organizationId: string;
+  projectId: string;
+}
+
 export interface DomainEventMap {
   'organization.invitation.issued': InvitationIssuedEvent;
   'user.password.changed': PasswordChangedEvent;
@@ -111,6 +120,7 @@ export interface DomainEventMap {
   'defect.status.changed': DefectStatusChangedEvent;
   'test_case.review.requested': TestCaseReviewRequestedEvent;
   'test_case.review.closed': TestCaseReviewClosedEvent;
+  'project.history.refreshed': ProjectHistoryRefreshedEvent;
 }
 
 export type DomainEventName = keyof DomainEventMap;

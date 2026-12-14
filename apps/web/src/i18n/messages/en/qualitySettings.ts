@@ -78,6 +78,15 @@ export const qualitySettings = {
   'qualitySettings.qaMetrics.defaultWindowDays': 'Default period (days)',
   'qualitySettings.qaMetrics.defaultWindowDaysHelp':
     'Used when no dates are chosen; also the execution window of the quality trend.',
+  'qualitySettings.section.alerts': 'Quality alerts',
+  'qualitySettings.section.alertsHelp':
+    'When the project sends operational notifications. Each person can turn them off in their profile.',
+  'qualitySettings.alerts.acceptanceExpiryNoticeDays': 'Acceptance expiry notice (days)',
+  'qualitySettings.alerts.acceptanceExpiryNoticeDaysHelp':
+    'How many days before a temporary gap acceptance expires its author (or the risk managers) is told.',
+  'qualitySettings.alerts.reviewStaleDays': 'Overdue review after (days)',
+  'qualitySettings.alerts.reviewStaleDaysHelp':
+    'An open test case review is reminded to its pending reviewers and its submitter after this many days.',
   'qualitySettings.section.other': 'Risk, coverage gaps and review',
   'qualitySettings.section.otherHelp':
     'These settings keep their own forms and permissions; they are shown here so every quality rule of the project is in one place.',

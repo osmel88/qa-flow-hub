@@ -55,3 +55,4 @@ Date: YYYY-MM-DD
 | [0027](0027-historical-snapshots-and-trends.md)         | Historical snapshots and trends written by a worker         | accepted                  |
 | [0028](0028-project-quality-configuration.md)           | One versioned quality configuration row per project         | accepted                  |
 | [0029](0029-organization-portfolio-from-history.md)     | Organization portfolio read from history points             | accepted                  |
+| [0030](0030-operational-quality-alerts.md)              | Operational quality alerts scanned after each history pass  | accepted                  |

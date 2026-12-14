@@ -69,6 +69,15 @@ const PREFERENCES: ReadonlyArray<{ key: PreferenceKey; label: string; hint: stri
       return t('profile.whenAReviewConcernsYou');
     },
   },
+  {
+    key: 'qualityAlerts',
+    get label() {
+      return t('profile.qualityAlerts');
+    },
+    get hint() {
+      return t('profile.qualityAlertsHint');
+    },
+  },
 ];
 
 function NotificationPreferences(): React.JSX.Element {
@@ -92,6 +101,7 @@ function NotificationPreferences(): React.JSX.Element {
           defectAssignments: body.defectAssignments ?? previous.defectAssignments,
           statusChanges: body.statusChanges ?? previous.statusChanges,
           testCaseReviews: body.testCaseReviews ?? previous.testCaseReviews,
+          qualityAlerts: body.qualityAlerts ?? previous.qualityAlerts,
           updatedAt: previous.updatedAt,
         });
       }

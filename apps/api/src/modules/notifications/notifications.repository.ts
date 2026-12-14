@@ -6,7 +6,12 @@ import {
   NotificationType,
   Prisma,
 } from '@prisma/client';
-import { ListNotificationsQuery, toSkipTake } from '@qa-flow-hub/shared';
+import {
+  ListNotificationsQuery,
+  NOTIFICATION_CATEGORY_BY_TYPE,
+  NOTIFICATION_TYPES,
+  toSkipTake,
+} from '@qa-flow-hub/shared';
 import { PrismaService } from '../../database/prisma.service';
 import { TenantContextService } from '../../database/tenant-context.service';
 
@@ -206,7 +211,7 @@ export class NotificationsRepository {
       {
         organizationId: this.tenant.requireOrganizationId(),
         recipientUserId: userId,
-        ...(query.type === undefined ? {} : { type: query.type }),
+        ...typeFilter(query),
         ...(query.status === undefined ? {} : { status: query.status }),
       },
       query,
@@ -220,7 +225,7 @@ export class NotificationsRepository {
     return this.list(
       {
         organizationId: this.tenant.requireOrganizationId(),
-        ...(query.type === undefined ? {} : { type: query.type }),
+        ...typeFilter(query),
         ...(query.status === undefined ? {} : { status: query.status }),
       },
       query,
@@ -332,6 +337,54 @@ export class NotificationsRepository {
     });
   }
 
+  // --- Quality alert relevance (S8-F5) ----------------------------------------
+  // Asked when an alert is delivered, not only when it is planned: an
+  // acceptance revoked or a review closed in between makes the alert noise.
+
+  async acceptanceActive(organizationId: string, id: string): Promise<boolean> {
+    const row = await this.prisma.coverageGapAcceptance.findFirst({
+      where: { id, organizationId, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  /** The round is open and, for a reviewer, their decision is still pending. */
+  async reviewAwaits(
+    organizationId: string,
+    reviewId: string,
+    reviewerUserId: string | null,
+  ): Promise<boolean> {
+    const review = await this.prisma.testCaseReview.findFirst({
+      where: { id: reviewId, organizationId, status: 'open' },
+      select: { id: true },
+    });
+    if (review === null) return false;
+    if (reviewerUserId === null) return true;
+    const reviewer = await this.prisma.testCaseReviewReviewer.findFirst({
+      where: {
+        organizationId,
+        reviewId,
+        userId: reviewerUserId,
+        decision: 'pending',
+        removedAt: null,
+      },
+      select: { id: true },
+    });
+    return reviewer !== null;
+  }
+
+  /** The recipient's own row in the active organization, or null. */
+  findOwn(id: string, userId: string): Promise<Notification | null> {
+    return this.prisma.notification.findFirst({
+      where: { id, organizationId: this.tenant.requireOrganizationId(), recipientUserId: userId },
+    });
+  }
+
+  setReadAt(id: string, readAt: Date | null): Promise<Notification> {
+    return this.prisma.notification.update({ where: { id }, data: { readAt } });
+  }
+
   findPreference(userId: string): Promise<NotificationPreference | null> {
     return this.prisma.notificationPreference.findUnique({ where: { userId } });
   }
@@ -361,5 +414,20 @@ function toCreate(
       : {}),
     ...(typeof data.statusChanges === 'boolean' ? { statusChanges: data.statusChanges } : {}),
     ...(typeof data.testCaseReviews === 'boolean' ? { testCaseReviews: data.testCaseReviews } : {}),
+    ...(typeof data.qualityAlerts === 'boolean' ? { qualityAlerts: data.qualityAlerts } : {}),
   };
+}
+
+/** `type` and `category` together: a type outside the category matches nothing. */
+function typeFilter(query: ListNotificationsQuery): Pick<Prisma.NotificationWhereInput, 'type'> {
+  const inCategory =
+    query.category === undefined
+      ? undefined
+      : NOTIFICATION_TYPES.filter((type) => NOTIFICATION_CATEGORY_BY_TYPE[type] === query.category);
+  if (query.type !== undefined) {
+    return inCategory === undefined || inCategory.includes(query.type)
+      ? { type: query.type }
+      : { type: { in: [] } };
+  }
+  return inCategory === undefined ? {} : { type: { in: inCategory } };
 }

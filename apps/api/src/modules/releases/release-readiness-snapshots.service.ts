@@ -92,6 +92,33 @@ export class ReleaseReadinessSnapshotsService {
     return this.get(releaseId, id);
   }
 
+  /**
+   * S8-F5: stores an `automatic` snapshot when the live decision of an open
+   * release differs from its latest snapshot, or it has none yet. Called by
+   * the alert scan (system context); returns the new snapshot id, or null when
+   * nothing changed. The decision comes from the same `ReleaseReadinessService`
+   * as the screen: there is no second readiness rule.
+   */
+  async observe(releaseId: string): Promise<string | null> {
+    const release = await this.releases.get(releaseId);
+    if (!OPEN_STATUSES.has(release.status)) return null;
+    const evidence = await this.evidence(releaseId, release.projectId);
+    return this.prisma.runInTransaction(async (tx) => {
+      await this.snapshots.lockRelease(releaseId, tx);
+      const latest = await this.snapshots.latestDecision(releaseId, tx);
+      if (latest !== null && latest.decision === evidence.view.decision) return null;
+      return this.store(
+        tx,
+        releaseId,
+        release.projectId,
+        'automatic',
+        release.status,
+        evidence,
+        null,
+      );
+    });
+  }
+
   async list(releaseId: string): Promise<ReadinessSnapshotListView> {
     const release = await this.releases.get(releaseId);
     const rows = await this.snapshots.list(releaseId);
@@ -160,11 +187,11 @@ export class ReleaseReadinessSnapshotsService {
     trigger: ReadinessSnapshotTrigger,
     releaseStatus: string,
     evidence: Evidence,
-    userId: string,
+    userId: string | null,
   ): Promise<string> {
     const { view, settings } = evidence;
     try {
-      const user = await this.snapshots.userName(userId, tx);
+      const user = userId === null ? null : await this.snapshots.userName(userId, tx);
       const row = await this.snapshots.create(
         {
           projectId,

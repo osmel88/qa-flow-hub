@@ -98,6 +98,60 @@ export interface TestCaseReviewVars {
   caseUrl: string;
 }
 
+/** S8-F5: a critical coverage gap opened, escalated, or lost its acceptance. */
+export interface CoverageGapCriticalVars {
+  recipientName: string;
+  organizationName: string;
+  projectName: string;
+  gapType: string;
+  /** `KEY — title` of the requirement, work item or test case. */
+  entityLabel: string;
+  reason: string;
+  /** `opened`, `escalated` or `acceptance_expired`. */
+  occurrence: string;
+  detectedAt: Date;
+  gapsUrl: string;
+}
+
+/** S8-F5: an active gap acceptance expires soon. */
+export interface GapAcceptanceExpiringVars {
+  recipientName: string;
+  organizationName: string;
+  projectName: string;
+  gapType: string;
+  entityLabel: string;
+  acceptedByName: string;
+  expiresAt: Date;
+  gapsUrl: string;
+}
+
+/** S8-F5: the readiness decision of an open release got worse. */
+export interface ReleaseReadinessDegradedVars {
+  recipientName: string;
+  organizationName: string;
+  projectName: string;
+  releaseName: string;
+  fromDecision: string;
+  toDecision: string;
+  /** Up to three blocker/warning sentences, `; `-separated; empty when none. */
+  findings: string;
+  capturedAt: Date;
+  releaseUrl: string;
+}
+
+/** S8-F5: a review round has been open longer than the project allows. */
+export interface TestCaseReviewStaleVars {
+  recipientName: string;
+  organizationName: string;
+  projectName: string;
+  caseTitle: string;
+  version: number;
+  daysOpen: number;
+  /** `reviewer` or `submitter`. */
+  role: string;
+  caseUrl: string;
+}
+
 export interface EmailTemplateVars {
   organization_invitation: OrganizationInvitationVars;
   password_changed: PasswordChangedVars;
@@ -109,6 +163,10 @@ export interface EmailTemplateVars {
   test_case_review_requested: TestCaseReviewVars;
   test_case_review_changes_requested: TestCaseReviewVars;
   test_case_review_approved: TestCaseReviewVars;
+  coverage_gap_critical_opened: CoverageGapCriticalVars;
+  coverage_gap_acceptance_expiring: GapAcceptanceExpiringVars;
+  release_readiness_degraded: ReleaseReadinessDegradedVars;
+  test_case_review_stale: TestCaseReviewStaleVars;
 }
 
 /**
@@ -126,6 +184,10 @@ export const TEMPLATE_KEYS: Record<NotificationType, string> = {
   test_case_review_requested: 'test_case_review_requested.v1',
   test_case_review_changes_requested: 'test_case_review_changes_requested.v1',
   test_case_review_approved: 'test_case_review_approved.v1',
+  coverage_gap_critical_opened: 'coverage_gap_critical_opened.v1',
+  coverage_gap_acceptance_expiring: 'coverage_gap_acceptance_expiring.v1',
+  release_readiness_degraded: 'release_readiness_degraded.v1',
+  test_case_review_stale: 'test_case_review_stale.v1',
 };
 
 const PRODUCT = 'qa-flow-hub';
@@ -142,6 +204,23 @@ export function escapeHtml(value: string): string {
 function humanize(value: string): string {
   return value.replaceAll('_', ' ');
 }
+
+const DECISION_LABELS: Record<string, string> = {
+  go: 'GO',
+  go_with_risks: 'GO WITH RISKS',
+  no_go: 'NO-GO',
+  insufficient_data: 'INSUFFICIENT DATA',
+};
+
+function decisionLabel(value: string): string {
+  return DECISION_LABELS[value] ?? humanize(value);
+}
+
+const GAP_OCCURRENCE: Record<string, string> = {
+  opened: 'A new critical coverage gap was detected',
+  escalated: 'A coverage gap became critical',
+  acceptance_expired: 'The acceptance of a critical coverage gap expired and the gap is open again',
+};
 
 function formatDate(value: Date): string {
   return value.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
@@ -361,6 +440,76 @@ export const emailTemplates: {
           `Version ${vars.version} of the test case "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName} is approved; ${vars.actorName} gave the closing approval.`,
         ],
         action: { label: 'Open test case', url: vars.caseUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  coverage_gap_critical_opened: (vars) => {
+    const subject = `[${vars.projectName}] Critical coverage gap: ${vars.entityLabel}`;
+    return {
+      subject,
+      ...layout({
+        title: 'Critical coverage gap',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `${GAP_OCCURRENCE[vars.occurrence] ?? GAP_OCCURRENCE['opened']} in ${vars.organizationName} / ${vars.projectName} on ${formatDate(vars.detectedAt)}.`,
+          `${vars.entityLabel}: ${humanize(vars.gapType)}. ${vars.reason}`,
+        ],
+        action: { label: 'Review coverage gaps', url: vars.gapsUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  coverage_gap_acceptance_expiring: (vars) => {
+    const subject = `[${vars.projectName}] Gap acceptance expires ${formatDate(vars.expiresAt)}: ${vars.entityLabel}`;
+    return {
+      subject,
+      ...layout({
+        title: 'Coverage gap acceptance expiring',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `The acceptance of the coverage gap "${humanize(vars.gapType)}" on ${vars.entityLabel} in ${vars.organizationName} / ${vars.projectName}, accepted by ${vars.acceptedByName}, expires on ${formatDate(vars.expiresAt)}.`,
+          'After that the gap counts as open again. Fix it, or review and renew the acceptance.',
+        ],
+        action: { label: 'Review the acceptance', url: vars.gapsUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  release_readiness_degraded: (vars) => {
+    const subject = `[${vars.projectName}] Release ${vars.releaseName} readiness: ${decisionLabel(vars.fromDecision)} → ${decisionLabel(vars.toDecision)}`;
+    return {
+      subject,
+      ...layout({
+        title: 'Release readiness degraded',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          `The readiness decision of the release ${vars.releaseName} in ${vars.organizationName} / ${vars.projectName} went from ${decisionLabel(vars.fromDecision)} to ${decisionLabel(vars.toDecision)} on ${formatDate(vars.capturedAt)}.`,
+          ...(vars.findings === '' ? [] : [`Main findings: ${vars.findings}`]),
+        ],
+        action: { label: 'Open release readiness', url: vars.releaseUrl },
+        footer: NO_REPLY,
+      }),
+    };
+  },
+
+  test_case_review_stale: (vars) => {
+    const days = vars.daysOpen === 1 ? '1 day' : `${vars.daysOpen} days`;
+    const subject = `[${vars.projectName}] Review open for ${days}: ${vars.caseTitle} (version ${vars.version})`;
+    return {
+      subject,
+      ...layout({
+        title: 'Test case review is overdue',
+        greeting: `Hello ${vars.recipientName},`,
+        paragraphs: [
+          vars.role === 'submitter'
+            ? `The review you requested for version ${vars.version} of "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName} has been open for ${days}.`
+            : `You were asked to review version ${vars.version} of "${vars.caseTitle}" in ${vars.organizationName} / ${vars.projectName}; the review has been open for ${days} and still waits for your decision.`,
+        ],
+        action: { label: 'Open the review', url: vars.caseUrl },
         footer: NO_REPLY,
       }),
     };

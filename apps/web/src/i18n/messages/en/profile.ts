@@ -17,6 +17,9 @@ export const profile = {
   'profile.testCaseReviews': 'Test case reviews',
   'profile.whenAReviewConcernsYou':
     'When you are asked to review a test case, or a case you submitted or wrote is approved or needs changes.',
+  'profile.qualityAlerts': 'Quality alerts',
+  'profile.qualityAlertsHint':
+    'Critical coverage gaps, gap acceptances about to expire and releases whose readiness gets worse, in projects you manage. Overdue review reminders follow "Test case reviews".',
   'profile.couldNotSaveThePreference': 'Could not save the preference.',
   'profile.notificationPreferences': 'Notification preferences',
   'profile.theseApplyToYourAccount':

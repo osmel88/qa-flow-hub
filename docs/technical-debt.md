@@ -1625,7 +1625,7 @@ Still open:
   fix; versions are not diffed for relevance.
 - **Standalone runs are not controlled:** a run outside any plan can still
   execute unapproved cases even with `reviewRequired`.
-- **No required reviewers** and no reminder when a review stays open.
+- **No required reviewers.** (Reminders for open reviews: S8-F5, entry 80.)
 
 ## 75. Coverage gap detection: what the first version leaves
 
@@ -1638,7 +1638,7 @@ Still open:
   76), which stores the gaps per evidence scope; acceptances and filters are
   still applied on each read.
 - **Gap history and trend** — resolved in S8-F2 (gap events and a replayed
-  trend, entry 77). Still no notification when a new gap appears (S8-F5).
+  trend, entry 77). Critical gap and expiry notifications: S8-F5, entry 80.
 - **Plans and cycles have no direct requirement link:** their scope reaches
   requirements only through their cases.
 - **Legacy runs without a stable environment:** the debt fix
@@ -1770,3 +1770,28 @@ latest S8-F2 quality point of each visible project.
   computes its own counts; folding it into the portfolio is left for later.
 - **No saved views or organization-level thresholds**; health uses each
   project's own S8-F3 configuration (debt 78 unchanged).
+
+## 80. Operational notifications: what S8-F5 leaves
+
+S8-F5 (migration `20270711100000_operational_notifications`, ADR 0030) sends
+four quality alerts through the existing ledger, outbox and preferences.
+
+- **Latency follows the history worker:** an alert goes out after the next
+  pass (60 s by default); expiry notices and stale reviews can be up to a day
+  late for a project without changes.
+- **Look-back of 6 hours:** a gap event older than that when the scan first
+  runs (worker down for longer) is never announced.
+- **One notice per acceptance and per review round:** no second reminder
+  ("still open after 10 days") and no digest.
+- **Email only:** no in-app badge count or push; the Notifications page is
+  the ledger with read state.
+- **Critical gaps alert for the whole project,** not per release scope; no
+  per-user subscription to a project or release.
+- **The scan runs with owner authority and no user** (`runAsSystem`); it
+  reads the whole tenant and relies on per-recipient checks.
+- **No localization of the emails:** templates are English; the Web titles
+  and descriptions are EN/ES.
+- **Automatic snapshots are not in the portfolio:** it keeps reading the
+  latest manual or publication snapshot (S8-F4 rule), so a release can show
+  "not captured" while release detail lists automatic snapshots.
+- Debt 79 is unchanged.

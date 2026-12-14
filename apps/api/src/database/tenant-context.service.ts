@@ -94,6 +94,21 @@ export class TenantContextService {
   }
 
   /**
+   * Runs background work of one organization with the authority of its owner
+   * and no user (S8-F5 alert scan). The project checks of the services it
+   * calls pass, audit entries carry no user, and nothing a request stored is
+   * inherited. Only workers call this, never a request path.
+   */
+  runAsSystem<T>(organizationId: string, work: () => T): T {
+    const child: RequestContext = {
+      requestId: 'system',
+      organizationId,
+      role: OrganizationRole.organization_owner,
+    };
+    return this.storage.run(child, work);
+  }
+
+  /**
    * Called by the authentication guard once the access token is verified.
    * Mutating the store rather than re-running it keeps the whole request in a
    * single asynchronous context.

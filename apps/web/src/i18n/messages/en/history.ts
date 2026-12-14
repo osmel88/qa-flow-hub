@@ -11,6 +11,7 @@ export const history = {
   'history.snapshots.trigger': 'Trigger',
   'history.snapshots.trigger.released': 'Publication',
   'history.snapshots.trigger.manual': 'Manual',
+  'history.snapshots.trigger.automatic': 'Automatic (decision changed)',
   'history.snapshots.capturedAt': 'Captured',
   'history.snapshots.capturedBy': 'By',
   'history.snapshots.decision': 'Decision',

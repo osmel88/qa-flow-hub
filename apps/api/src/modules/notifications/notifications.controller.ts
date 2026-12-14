@@ -2,8 +2,10 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nes
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ListNotificationsQuery,
+  MarkNotificationReadInput,
   UpdateNotificationPreferencesInput,
   listNotificationsQuerySchema,
+  markNotificationReadSchema,
   updateNotificationPreferencesSchema,
 } from '@qa-flow-hub/shared';
 import { zodBody, zodQuery } from '../../common/pipes/zod-validation.pipe';
@@ -61,6 +63,17 @@ export class NotificationsController {
     @Query(zodQuery(listNotificationsQuerySchema)) query: ListNotificationsQuery,
   ) {
     return this.notifications.list({ userId: user.userId, role: user.role }, query);
+  }
+
+  @ApiHeader({ name: 'X-Organization-Id', required: true })
+  @Patch(':id/read')
+  @ApiOperation({ summary: 'Mark one of my notifications read or unread (S8-F5)' })
+  markRead(
+    @CurrentUser() user: CurrentUserContext,
+    @Param('id') id: string,
+    @Body(zodBody(markNotificationReadSchema)) body: MarkNotificationReadInput,
+  ) {
+    return this.notifications.markRead(user.userId, id, body.read);
   }
 
   @ApiHeader({ name: 'X-Organization-Id', required: true })

@@ -28,6 +28,7 @@ import { SecretsModule } from './secrets/secrets.module';
 import { IntegrationSettingsModule } from './modules/integrations/integration-settings.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { QualityAlertsModule } from './modules/quality-alerts/quality-alerts.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { RequirementsModule } from './modules/requirements/requirements.module';
@@ -79,6 +80,7 @@ import { TraceabilityModule } from './modules/traceability/traceability.module';
     BillingModule,
     IntegrationSettingsModule,
     NotificationsModule,
+    QualityAlertsModule,
     AttachmentsModule,
     ImportsModule,
     AutomationModule,

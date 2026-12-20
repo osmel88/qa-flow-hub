@@ -198,6 +198,12 @@ export const envSchema = z
       .max(7 * 24 * 3_600_000)
       .default(3_600_000),
     PROJECTIONS_BATCH: z.coerce.number().int().min(1).max(500).default(20),
+    /**
+     * In-process cache of parsed projection payloads, in MB of JSON (S8-F6).
+     * Freshness is still checked in the database on every read; 0 disables.
+     * The parsed objects take roughly two to three times the JSON size.
+     */
+    PROJECTIONS_CACHE_MB: z.coerce.number().int().min(0).max(1024).default(64),
 
     /**
      * Historical snapshots and trends (S8-F2, ADR 0027). The history worker

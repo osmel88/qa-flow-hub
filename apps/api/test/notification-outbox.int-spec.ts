@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PrismaService } from '../src/database/prisma.service';
 import { MockEmailAdapter } from '../src/integrations/email-mock/email-mock.adapter';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
+import { OperationalMetrics } from '../src/observability/operational-metrics';
 import { createTestApp } from './utils/create-test-app';
 import { TestAccount, TestWorkspace, createWorkspace, injector } from './utils/workspace';
 
@@ -61,6 +62,15 @@ describe('notification outbox', () => {
       orderBy: { createdAt: 'desc' },
     });
     return row.id;
+  };
+
+  const counter = (event: string): number => {
+    const line = app
+      .get(OperationalMetrics)
+      .render(null)
+      .split('\n')
+      .find((row) => row.startsWith(`notification_events_total{event="${event}"}`));
+    return Number(line?.split(' ').pop() ?? Number.NaN);
   };
 
   const makeDue = (id: string) =>
@@ -134,6 +144,8 @@ describe('notification outbox', () => {
         messageId: null,
         reason: 'provider_unavailable',
       });
+      const scheduled = counter('retry_scheduled');
+      const exhaustedBefore = counter('retries_exhausted');
       const id = await assignDefect();
       const delays: number[] = [];
       for (let attempt = 2; attempt <= 5; attempt += 1) {
@@ -148,6 +160,9 @@ describe('notification outbox', () => {
       // Kept so an operator can still retry by hand.
       expect(exhausted.payload).not.toBeNull();
       expect(send).toHaveBeenCalledTimes(5);
+      // S8-F6: four retries scheduled, then the budget runs out once.
+      expect(counter('retry_scheduled') - scheduled).toBe(4);
+      expect(counter('retries_exhausted') - exhaustedBefore).toBe(1);
       // 60s, 120s, 240s, 480s (± the few ms between insert and update).
       delays.forEach((delay, index) => {
         expect(Math.round(delay / 60_000)).toBe(2 ** index);
@@ -206,6 +221,10 @@ describe('notification outbox', () => {
       });
       outbox.reset();
       expect(await notifications.drainOutbox()).toMatchObject({ claimed: 0 });
+      // S8-F6: the stuck row stays visible to /metrics while it waits.
+      const [pending] = await prisma.$queryRaw<Array<{ items: bigint }>>`
+        SELECT "items" FROM operational_backlog() WHERE "queue" = 'notifications_pending'`;
+      expect(Number(pending?.items)).toBe(1);
 
       await prisma.notification.update({
         where: { id },

@@ -251,6 +251,16 @@ policies as the source, and `qaflow_app` exists with its grants. It prints row
 counts and the elapsed time (your RTO baseline), then drops the scratch
 database. Run it monthly and after every PostgreSQL upgrade.
 
+**Measured on the S8-F6 performance dataset** (`qa_flow_hub_perf`: 2
+organizations, 54 projects, 10 300 test cases, 63 348 results, 49 migrations,
+81 RLS tables): the dump is 17 MB and takes 4 s; the drill (checksum, restore,
+checks) takes 8 s, of which the restore itself is 6 s. Per-organization row
+counts (projects, test cases, results) are identical in the source and the
+restored copy, and `qaflow_app` with `app.current_organization` set sees only
+that organization's rows (and none without it). The RTO of an hour is
+dominated by the human steps below, not by PostgreSQL. See
+[`performance.md`](performance.md#backup-and-restore).
+
 ### Restore runbook
 
 1. Declare the incident; stop writes (scale the API to 0 or put the edge in
@@ -315,9 +325,42 @@ request id; the client gets a generic 500.
 - `http_request_duration_seconds{method,route}` (histogram, 5 ms – 10 s)
 - `process_uptime_seconds`, `process_resident_memory_bytes`, `nodejs_heap_used_bytes`
 
+- Background work (S8-F6), labels from closed sets only:
+  - `worker_passes_total{worker,outcome}` and
+    `worker_pass_duration_seconds{worker}` (histogram, 50 ms – 120 s) for
+    `projections`, `history` and `notifications`;
+  - `worker_items_total{worker,result}` (`claimed`, `refreshed`, `failed`,
+    `pruned`, `sent`, `skipped`);
+  - `worker_last_success_timestamp_seconds{worker}`: alert on
+    `time() - … > 10 × interval`;
+  - `worker_backlog_items{queue}` and `worker_backlog_oldest_seconds{queue}`
+    for `projection_dirty_marks`, `project_history`, `notifications_pending`
+    and `notifications_retrying`, read through the `operational_backlog()`
+    function (counts only, every tenant, cached 10 s);
+    `backlog_read_errors_total` when that read fails (the gauges are then
+    omitted, never reported as 0);
+  - `notification_events_total{event}` (`retry_scheduled`,
+    `retries_exhausted`, `deduplicated`);
+  - `readiness_snapshot_failures_total{stage}` (`compute`, `store`);
+  - `db_queries_total`: every Prisma query of this process.
+
 Labels never contain a tenant, user, project or entity id; unmatched URLs are
 `route="unmatched"` and unknown methods `OTHER`, so the series count is bounded
 by the route table. Scrape each instance; aggregate in Prometheus.
+
+Worker passes run under their own correlation id (`projections-<uuid>`,
+`history-<uuid>`, `notifications-<uuid>`): every log line of the pass,
+including the tenant work it does as the system, carries it as `requestId`.
+
+### Background work runbook
+
+| Symptom                                                      | Check                                                                                          | Action                                                                                                                                                                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker_backlog_items{queue="projection_dirty_marks"}` grows | `worker_passes_total{worker="projections",outcome="error"}`, API logs for `worker pass failed` | Reads stay correct (they fall back to live computation once a projection is stale); fix the error, the next pass absorbs every mark. Measured: 54 dirty projects absorbed 34 s after a restart. |
+| `worker_last_success_timestamp_seconds` stale for one worker | `*_WORKER_ENABLED`, process restarts                                                           | Marks, history states and outbox rows are durable in PostgreSQL; nothing is lost while a worker is stopped. Restart; leases expire on their own.                                                |
+| `notifications_retrying` grows                               | `notification_events_total{event="retry_scheduled"}`, provider status                          | Backoff 1–8 min, 5 attempts; `retries_exhausted` rows keep their payload for a manual retry.                                                                                                    |
+| `readiness_snapshot_failures_total` increases                | logs with the request id of the failed publication                                             | The publication was rolled back (`503 READINESS_SNAPSHOT_FAILED`); retry it once the cause is fixed.                                                                                            |
+| Projections look wrong                                       | `GET /api/v1/projects/:id/projections`                                                         | Rebuild by marking dirty: any write to the project, or set `PROJECTIONS_ENABLED=false` to serve live while investigating.                                                                       |
 
 What a real production deployment still needs, and does not have:
 
@@ -385,12 +428,12 @@ which is a deployment decision disguised as a developer convenience.
 
 ## Multi-factor authentication
 
-| Variable                     | Default            | Notes                                                                                   |
-| ---------------------------- | ------------------ | --------------------------------------------------------------------------------------- |
-| `MFA_ENCRYPTION_KEY`         | development value  | **Required in production** (≥ 32 characters, not the default, not low-entropy).         |
-| `MFA_ISSUER`                 | `qa-flow-hub`      | Label authenticator apps show next to the account.                                      |
-| `MFA_CHALLENGE_TTL_SECONDS`  | `300`              | Lifetime of the second login step.                                                      |
-| `MFA_CHALLENGE_MAX_ATTEMPTS` | `5`                | Wrong codes per challenge; each also counts towards `AUTH_MAX_FAILED_ATTEMPTS`.         |
+| Variable                     | Default           | Notes                                                                           |
+| ---------------------------- | ----------------- | ------------------------------------------------------------------------------- |
+| `MFA_ENCRYPTION_KEY`         | development value | **Required in production** (≥ 32 characters, not the default, not low-entropy). |
+| `MFA_ISSUER`                 | `qa-flow-hub`     | Label authenticator apps show next to the account.                              |
+| `MFA_CHALLENGE_TTL_SECONDS`  | `300`             | Lifetime of the second login step.                                              |
+| `MFA_CHALLENGE_MAX_ATTEMPTS` | `5`               | Wrong codes per challenge; each also counts towards `AUTH_MAX_FAILED_ATTEMPTS`. |
 
 `MFA_ENCRYPTION_KEY` encrypts TOTP secrets and keys the recovery-code and
 challenge digests. Rotating it invalidates every enrolled factor and every

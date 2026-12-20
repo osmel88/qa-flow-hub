@@ -193,6 +193,8 @@ describe('production readiness (integration)', () => {
   });
 
   describe('metrics', () => {
+    let metricsWorkspace: Awaited<ReturnType<typeof createWorkspace>>;
+
     it('refuses a scrape without the token', async () => {
       const missing = await app.inject({ method: 'GET', url: '/metrics' });
       const wrong = await app.inject({
@@ -207,7 +209,10 @@ describe('production readiness (integration)', () => {
     });
 
     it('exposes Prometheus series labelled by route template, never by tenant or entity', async () => {
-      const workspace = await createWorkspace(app, { slug: 'metrics', emailPrefix: 'metrics' });
+      const workspace = (metricsWorkspace = await createWorkspace(app, {
+        slug: 'metrics',
+        emailPrefix: 'metrics',
+      }));
       await app.inject({
         method: 'GET',
         url: `/api/v1/projects/${workspace.projectId}`,
@@ -233,6 +238,56 @@ describe('production readiness (integration)', () => {
       expect(response.body).not.toContain(workspace.projectId);
       expect(response.body).not.toContain(workspace.organizationId);
       expect(response.body).not.toContain(workspace.owner.userId);
+    });
+    it('exposes worker, outbox, snapshot, query and queue series (S8-F6)', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/metrics',
+        headers: { authorization: `Bearer ${METRICS_TOKEN}` },
+      });
+
+      expect(response.statusCode).toBe(200);
+      for (const worker of ['projections', 'history', 'notifications']) {
+        expect(response.body).toContain(`worker_passes_total{worker="${worker}",outcome="ok"}`);
+        expect(response.body).toContain(`worker_pass_duration_seconds_count{worker="${worker}"}`);
+      }
+      expect(response.body).toContain('notification_events_total{event="deduplicated"}');
+      expect(response.body).toContain('readiness_snapshot_failures_total{stage="store"} 0');
+      expect(response.body).toMatch(/db_queries_total [1-9]\d*/);
+      for (const queue of [
+        'projection_dirty_marks',
+        'project_history',
+        'notifications_pending',
+        'notifications_retrying',
+      ]) {
+        expect(response.body).toMatch(
+          new RegExp(`worker_backlog_items\\{queue="${queue}"\\} \\d+`),
+        );
+        expect(response.body).toContain(`worker_backlog_oldest_seconds{queue="${queue}"}`);
+      }
+      expect(response.body).toContain('backlog_read_errors_total 0');
+    });
+
+    it('counts the dirty marks the projections worker has not absorbed yet', async () => {
+      const prisma = app.get(PrismaService);
+      const before = await prisma.$queryRaw<Array<{ items: bigint }>>`
+        SELECT "items" FROM operational_backlog() WHERE "queue" = 'projection_dirty_marks'`;
+      const workspace = metricsWorkspace;
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/requirements',
+        headers: {
+          authorization: `Bearer ${workspace.owner.accessToken}`,
+          'x-organization-id': workspace.organizationId,
+        },
+        payload: { projectId: workspace.projectId, title: 'Backlog probe' },
+      });
+      expect(created.statusCode).toBe(201);
+      const after = await prisma.$queryRaw<Array<{ items: bigint; oldestSeconds: number }>>`
+        SELECT "items", "oldestSeconds" FROM operational_backlog()
+        WHERE "queue" = 'projection_dirty_marks'`;
+      expect(Number(after[0]?.items)).toBeGreaterThan(Number(before[0]?.items ?? 0));
+      expect(after[0]?.oldestSeconds).toBeGreaterThanOrEqual(0);
     });
   });
 

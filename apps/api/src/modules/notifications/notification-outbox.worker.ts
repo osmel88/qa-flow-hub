@@ -1,5 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
+import { TenantContextService } from '../../database/tenant-context.service';
+import { OperationalMetrics } from '../../observability/operational-metrics';
+import { runWorkerPass } from '../../observability/worker-pass';
 import { NotificationsService } from './notifications.service';
 
 /**
@@ -20,6 +23,8 @@ export class NotificationOutboxWorker implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly notifications: NotificationsService,
     private readonly config: AppConfigService,
+    @Optional() private readonly operational?: OperationalMetrics,
+    @Optional() private readonly tenant?: TenantContextService,
   ) {}
 
   onModuleInit(): void {
@@ -38,16 +43,14 @@ export class NotificationOutboxWorker implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const result = await this.notifications.drainOutbox();
-      if (result.claimed > 0) {
-        this.logger.log(
-          `Outbox pass: claimed=${result.claimed} sent=${result.sent} failed=${result.failed} skipped=${result.skipped}`,
-        );
-      }
-    } catch (error: unknown) {
-      this.logger.error(
-        `Outbox pass failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      await runWorkerPass({
+        worker: 'notifications',
+        logger: this.logger,
+        tenant: this.tenant,
+        metrics: this.operational,
+        work: () => this.notifications.drainOutbox(),
+        noteworthy: (result) => result.claimed > 0,
+      });
     } finally {
       this.running = false;
     }

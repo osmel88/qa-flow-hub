@@ -5,11 +5,20 @@ import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
 
 export interface StoredProjection {
-  payload: unknown;
   computedAt: Date;
   validUntil: Date | null;
   readAt: Date;
   clean: boolean;
+}
+
+/** A row's freshness facts without its payload, plus the version that identifies it. */
+export interface ProjectionMeta extends StoredProjection {
+  version: string;
+}
+
+export interface ProjectionPayload {
+  version: string;
+  json: string;
 }
 
 export interface ProjectionWrite {
@@ -67,19 +76,41 @@ export class ProjectionsRepository extends TenantAwareRepository {
     return row;
   }
 
+  /** Freshness facts only: the payload stays in the table (it can be megabytes). */
   async find(
     projectId: string,
     kind: ProjectionKind,
     scopeKey: string,
-  ): Promise<StoredProjection | null> {
+  ): Promise<ProjectionMeta | null> {
     const rows = await this.db.runInTransaction(
-      (tx) => tx.$queryRaw<StoredProjection[]>`
-      SELECT p."payload", p."computedAt", p."validUntil", p."readAt",
+      (tx) => tx.$queryRaw<ProjectionMeta[]>`
+      SELECT p."computedAt", p."validUntil", p."readAt",
+             (floor(extract(epoch FROM p."computedAt") * 1000))::text || '|' || p."snapshot" AS "version",
              NOT EXISTS (
                SELECT 1 FROM "projection_dirty_marks" m
                WHERE m."projectId" = p."projectId"
                  AND NOT pg_visible_in_snapshot(m."xid", p."snapshot"::pg_snapshot)
              ) AS "clean"
+      FROM "projections" p
+      WHERE p."organizationId" = ${this.organizationId}
+        AND p."projectId" = ${projectId} AND p."kind" = ${kind} AND p."scopeKey" = ${scopeKey}`,
+    );
+    return rows[0] ?? null;
+  }
+
+  /**
+   * The payload as JSON text and the version it belongs to. A store between
+   * `find` and this read only ever replaces a row with a newer computation.
+   */
+  async payload(
+    projectId: string,
+    kind: ProjectionKind,
+    scopeKey: string,
+  ): Promise<ProjectionPayload | null> {
+    const rows = await this.db.runInTransaction(
+      (tx) => tx.$queryRaw<ProjectionPayload[]>`
+      SELECT p."payload"::text AS "json",
+             (floor(extract(epoch FROM p."computedAt") * 1000))::text || '|' || p."snapshot" AS "version"
       FROM "projections" p
       WHERE p."organizationId" = ${this.organizationId}
         AND p."projectId" = ${projectId} AND p."kind" = ${kind} AND p."scopeKey" = ${scopeKey}`,

@@ -1795,3 +1795,42 @@ four quality alerts through the existing ledger, outbox and preferences.
   latest manual or publication snapshot (S8-F4 rule), so a release can show
   "not captured" while release detail lists automatic snapshots.
 - Debt 79 is unchanged.
+
+## 81. Performance and operations: what S8-F6 leaves
+
+S8-F6 (migration `20270718100000_operational_metrics`, ADR 0031) measured the
+platform on a deterministic dataset and made the workers observable. Results
+and method: [`performance.md`](performance.md).
+
+- **QA metrics misses its budget:** p95 ~0.75 s for a 500 ms target on the
+  `PERF` project (~50 000 results). The remaining cost is the flaky evolution,
+  which reads every in-window result on each request, plus the plan/cycle
+  progress. The fix is a projection of the evolution (scope: project ×
+  environment × bucket), invalidated by result writes like the S8-F1 ones;
+  more SQL tuning will not get there.
+- **Release readiness is close to its budget** (p95 0.44–0.71 s between
+  runs, budget 500 ms) and returns ~700 KiB on the benchmark release: every
+  case of every required plan/cycle is in the payload. Pagination of the
+  case lists or a summary-only variant would cut both.
+- **Planner hints in one query:** `force_custom_plan` and
+  `enable_nestloop = off` (`SET LOCAL`) in the QA metrics evolution. They
+  compensate for RLS hiding the selectivity; re-check them on every
+  PostgreSQL upgrade.
+- **Query counts are per process:** `db_queries_total` also counts the
+  workers' queries, so the benchmark's "queries per request" is an upper
+  bound. The notifications list (~259) and the test runs list (~115) issue
+  many statements per page while meeting their budgets; worth batching.
+- **The projection cache is per process:** replicas warm separately and
+  memory is bounded by `PROJECTIONS_CACHE_MB`, not shared.
+- **The legacy organization dashboard** (`GET /dashboard/organization`) is
+  still computed live (now ~0.25–0.3 s); the S8-F4 portfolio is the
+  projection-backed view.
+- **No benchmark in CI:** run by hand; a shared runner gives noise, a
+  dedicated runner was out of scope.
+- **Tracing is request-id correlation only:** no OpenTelemetry spans, no
+  propagation to the email provider; worker pass logs are at `log` level, so
+  `LOG_LEVEL=warn` keeps only failures (the metrics still count every pass).
+- **Drills are manual:** the restore drill and the worker-restart drill are
+  documented and were run once on the benchmark dataset; nothing schedules
+  them.
+- Debt 80 is unchanged.

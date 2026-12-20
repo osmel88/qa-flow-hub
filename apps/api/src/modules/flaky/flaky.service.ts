@@ -84,7 +84,7 @@ export class FlakyService implements OnModuleInit {
         (row) => (row.mark !== null && row.mark.state !== 'cleared') === (query.marked === 'true'),
       );
     }
-    rows.sort(comparator(query.sort, query.order));
+    rows = [...rows].sort(comparator(query.sort, query.order));
     const start = (query.page - 1) * query.pageSize;
     return {
       data: rows.slice(start, start + query.pageSize),

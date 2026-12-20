@@ -30,9 +30,15 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
+import { groupBy, rowsByCase } from './run-case-rows';
 import { PlanRow, ScopeCase, TestPlansRepository } from './test-plans.repository';
 
 const PLAN = 'Test plan';
+export type ProgressSummary = ReturnType<typeof computePlanProgress>;
+export type PlanProgressSummary = ProgressSummary & {
+  plan: { id: string; name: string; status: TestPlanStatus };
+};
+
 export const OPEN_DEFECTS = new Set(['open', 'triaged', 'in_progress', 'reopened']);
 
 /**
@@ -334,10 +340,11 @@ export class TestPlansService {
           scope.map((entry) => entry.testCaseId),
           tx,
         );
+        const byCase = rowsByCase(rows);
         const cases: Array<PlanCaseProgress & { inRun: boolean }> = scope.map((entry) =>
           caseProgress(
             entry,
-            rows.filter((row) => row.testCaseId === entry.testCaseId),
+            byCase.get(entry.testCaseId) ?? [],
             reviews.get(entry.testCaseId) ?? null,
           ),
         );
@@ -361,6 +368,62 @@ export class TestPlansService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+  }
+
+  /**
+   * Counts of several plans of one project in one snapshot, without the case
+   * list, reviews or defects (S8-F6). For QA metrics and release readiness,
+   * which already authorized the project; same arithmetic as `progress`.
+   */
+  async progressSummaries(ids: readonly string[]): Promise<Map<string, PlanProgressSummary>> {
+    if (ids.length === 0) return new Map();
+    return this.prisma.runInTransaction(
+      async (tx) => {
+        const plans = await this.plans.findManyByIds(ids, tx);
+        for (const projectId of new Set(plans.map((plan) => plan.projectId))) {
+          await this.access.assertRouteAccess(projectId, PLAN);
+        }
+        const runIds = await this.plans.runIdsOf(ids, tx);
+        const rows = await this.plans.liveRunCases([...new Set([...runIds.values()].flat())], tx);
+        const byRun = groupBy(rows, (row) => row.testRunId);
+        const live = await this.liveScopesByProject(
+          plans.filter((plan) => plan.frozenAt === null),
+          tx,
+        );
+        const summaries = new Map<string, PlanProgressSummary>();
+        for (const plan of plans) {
+          const scope =
+            live.get(plan.id) ?? (await this.plans.frozenScope(plan.id, plan.scopeVersion, tx));
+          const byCase = rowsByCase(
+            (runIds.get(plan.id) ?? []).flatMap((runId) => byRun.get(runId) ?? []),
+          );
+          const cases = scope.map((entry) =>
+            caseProgress(entry, byCase.get(entry.testCaseId) ?? []),
+          );
+          summaries.set(plan.id, {
+            plan: { id: plan.id, name: plan.name, status: plan.status as TestPlanStatus },
+            ...computePlanProgress(cases),
+          });
+        }
+        return summaries;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  /** Live scopes of unfrozen plans, one query per project. */
+  async liveScopesByProject(
+    plans: ReadonlyArray<{ id: string; projectId: string }>,
+    tx: PrismaTransaction,
+  ): Promise<Map<string, ScopeCase[]>> {
+    const scopes = new Map<string, ScopeCase[]>();
+    for (const projectId of new Set(plans.map((plan) => plan.projectId))) {
+      const ids = plans.filter((plan) => plan.projectId === projectId).map((plan) => plan.id);
+      for (const [id, scope] of await this.plans.liveScopes(ids, projectId, tx)) {
+        scopes.set(id, scope);
+      }
+    }
+    return scopes;
   }
 
   // --- internals -------------------------------------------------------------

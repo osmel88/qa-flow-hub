@@ -187,12 +187,14 @@ export class AppConfigService {
     workerIntervalMs: number;
     freshnessMs: number;
     batch: number;
+    cacheBytes: number;
   } {
     return {
       enabled: this.get('PROJECTIONS_ENABLED'),
       workerIntervalMs: this.get('PROJECTIONS_WORKER_INTERVAL_MS'),
       freshnessMs: this.get('PROJECTIONS_FRESHNESS_MS'),
       batch: this.get('PROJECTIONS_BATCH'),
+      cacheBytes: this.get('PROJECTIONS_CACHE_MB') * 1024 * 1024,
     };
   }
 

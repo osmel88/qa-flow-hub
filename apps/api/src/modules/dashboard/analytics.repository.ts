@@ -299,16 +299,17 @@ export class AnalyticsRepository extends TenantAwareRepository {
   }
 
   private coveredExpression(at: Date): Prisma.Sql {
-    return Prisma.sql`EXISTS (
-      SELECT 1 FROM traceability_links l
+    // Uncorrelated on purpose: PostgreSQL hashes the subquery once instead of
+    // probing the links of every requirement (S8-F6).
+    return Prisma.sql`(q.id, q."projectId") IN (
+      SELECT l."sourceId", t."projectId"
+      FROM traceability_links l
+      JOIN test_cases t ON t.id = l."targetId"
       WHERE l."organizationId" = ${this.organizationId}
         AND l."sourceType" = 'requirement' AND l."targetType" = 'test_case'
-        AND l."sourceId" = q.id AND l."createdAt" < ${at}
-        AND EXISTS (
-          SELECT 1 FROM test_cases t
-          WHERE t.id = l."targetId" AND t."organizationId" = ${this.organizationId}
-            AND t."projectId" = q."projectId"
-            AND t."deletedAt" IS NULL AND t."archivedAt" IS NULL))`;
+        AND l."createdAt" < ${at}
+        AND t."organizationId" = ${this.organizationId}
+        AND t."deletedAt" IS NULL AND t."archivedAt" IS NULL)`;
   }
 
   private requirementsInScope(projectIds: readonly string[], at: Date): Prisma.Sql {
@@ -467,17 +468,8 @@ export class AnalyticsRepository extends TenantAwareRepository {
       GROUP BY 1`;
 
     // A requirement counts as covered from its first link onwards, and never
-    // before it exists. Requirements without a link have no start at all.
-    const firstLink = Prisma.sql`(
-      SELECT MIN(l."createdAt") FROM traceability_links l
-      WHERE l."organizationId" = ${org}
-        AND l."sourceType" = 'requirement' AND l."targetType" = 'test_case'
-        AND l."sourceId" = q.id
-        AND EXISTS (
-          SELECT 1 FROM test_cases t
-          WHERE t.id = l."targetId" AND t."organizationId" = ${org}
-            AND t."projectId" = q."projectId"
-            AND t."deletedAt" IS NULL AND t."archivedAt" IS NULL))`;
+    // before it exists. Requirements without a link have no start at all. One
+    // grouped join, not a correlated subquery per requirement (S8-F6).
     const requirementsIn = this.requirementsInScope(ids, period.to);
     const requirementsAdded = await tx.$queryRaw<BucketedCount[]>`
       SELECT ${truncate(bucket, Prisma.sql`q."createdAt"`)} AS bucket, COUNT(*)::int AS count
@@ -486,10 +478,18 @@ export class AnalyticsRepository extends TenantAwareRepository {
     const requirementsCovered = await tx.$queryRaw<BucketedCount[]>`
       SELECT ${truncate(bucket, Prisma.sql`s.start`)} AS bucket, COUNT(*)::int AS count
       FROM (
-        SELECT GREATEST(q."createdAt", ${firstLink}) AS start, ${firstLink} AS "firstLink"
-        FROM requirements q WHERE ${requirementsIn}
+        SELECT GREATEST(q."createdAt", MIN(l."createdAt")) AS start
+        FROM requirements q
+        JOIN traceability_links l ON l."sourceId" = q.id
+        JOIN test_cases t ON t.id = l."targetId"
+        WHERE ${requirementsIn}
+          AND l."organizationId" = ${org}
+          AND l."sourceType" = 'requirement' AND l."targetType" = 'test_case'
+          AND t."organizationId" = ${org} AND t."projectId" = q."projectId"
+          AND t."deletedAt" IS NULL AND t."archivedAt" IS NULL
+        GROUP BY q.id, q."createdAt"
       ) s
-      WHERE s."firstLink" IS NOT NULL AND ${inWindow(Prisma.sql`s.start`)}
+      WHERE ${inWindow(Prisma.sql`s.start`)}
       GROUP BY 1`;
 
     const baselineRows = await tx.$queryRaw<

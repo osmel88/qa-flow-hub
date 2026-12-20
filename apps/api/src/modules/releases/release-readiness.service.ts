@@ -114,26 +114,34 @@ export class ReleaseReadinessService {
       throw new NotFoundError('Release');
     }
 
-    const plans: ReadinessProgressRow[] = [];
-    for (const { id, readinessRequired } of data.plans) {
-      const progress = await this.plans.progress(id);
-      plans.push({
-        ...progress.plan,
-        readinessRequired,
-        completion: progress.completion,
-        passRate: progress.passRate,
-      });
-    }
-    const cycles: ReadinessProgressRow[] = [];
-    for (const { id, readinessRequired } of data.cycles) {
-      const progress = await this.cycles.progress(id);
-      cycles.push({
-        ...progress.cycle,
-        readinessRequired,
-        completion: progress.completion,
-        passRate: progress.passRate,
-      });
-    }
+    const planProgress = await this.plans.progressSummaries(data.plans.map((plan) => plan.id));
+    const plans: ReadinessProgressRow[] = data.plans.flatMap(({ id, readinessRequired }) => {
+      const progress = planProgress.get(id);
+      return progress === undefined
+        ? []
+        : [
+            {
+              ...progress.plan,
+              readinessRequired,
+              completion: progress.completion,
+              passRate: progress.passRate,
+            },
+          ];
+    });
+    const cycleProgress = await this.cycles.progressSummaries(data.cycles.map((cycle) => cycle.id));
+    const cycles: ReadinessProgressRow[] = data.cycles.flatMap(({ id, readinessRequired }) => {
+      const progress = cycleProgress.get(id);
+      return progress === undefined
+        ? []
+        : [
+            {
+              ...progress.cycle,
+              readinessRequired,
+              completion: progress.completion,
+              passRate: progress.passRate,
+            },
+          ];
+    });
 
     const counts = Object.fromEntries(
       TEST_RESULT_STATUSES.map((status) => [status, summary.cases[status]]),

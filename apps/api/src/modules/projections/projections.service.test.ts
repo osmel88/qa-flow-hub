@@ -2,14 +2,27 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../../config/app-config.service';
 import type { TenantContextService } from '../../database/tenant-context.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
-import type { ProjectionsRepository, StoredProjection } from './projections.repository';
+import type { ProjectionMeta, ProjectionsRepository } from './projections.repository';
 import { ProjectionsService } from './projections.service';
 
 const NOW = new Date('2027-06-20T12:00:00.000Z');
 
-function setup(enabled: boolean, stored: StoredProjection | null = null) {
+function setup(
+  enabled: boolean,
+  stored: (ProjectionMeta & { payload?: unknown }) | null = null,
+  cacheBytes = 1_000_000,
+) {
   const repository = {
     find: vi.fn().mockResolvedValue(stored),
+    payload: vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          stored === null
+            ? null
+            : { version: stored.version, json: JSON.stringify(stored.payload ?? null) },
+        ),
+      ),
     touch: vi.fn().mockResolvedValue(undefined),
     snapshot: vi.fn().mockResolvedValue({ snapshot: '10:12:', takenAt: NOW }),
     store: vi.fn().mockResolvedValue(true),
@@ -18,10 +31,13 @@ function setup(enabled: boolean, stored: StoredProjection | null = null) {
     claimDue: vi.fn().mockResolvedValue([]),
   };
   const config = {
-    projections: { enabled, workerIntervalMs: 1_000, freshnessMs: 3_600_000, batch: 3 },
+    projections: { enabled, workerIntervalMs: 1_000, freshnessMs: 3_600_000, batch: 3, cacheBytes },
   } as unknown as AppConfigService;
   const runForOrganization = vi.fn((_organizationId: string, work: () => unknown) => work());
-  const tenant = { runForOrganization } as unknown as TenantContextService;
+  const tenant = {
+    runForOrganization,
+    get: () => ({ organizationId: 'o1' }),
+  } as unknown as TenantContextService;
   const service = new ProjectionsService(
     repository as unknown as ProjectionsRepository,
     config,
@@ -50,6 +66,7 @@ describe('ProjectionsService.read', () => {
       validUntil: null,
       readAt: NOW,
       clean: true,
+      version: '1|10:12:',
     };
     const { service, builder, repository } = setup(true, stored);
     const read = await service.read('p1', 'flaky', 'project', NOW);
@@ -63,8 +80,61 @@ describe('ProjectionsService.read', () => {
     expect(repository.touch).not.toHaveBeenCalled();
   });
 
+  it('parses a version once and serves it frozen from the cache (S8-F6)', async () => {
+    const stored = {
+      payload: { rows: [{ n: 1 }] },
+      computedAt: new Date(NOW.getTime() - 60_000),
+      validUntil: null,
+      readAt: NOW,
+      clean: true,
+      version: '1|10:12:',
+    };
+    const { service, repository } = setup(true, stored);
+    const first = await service.read<{ rows: Array<{ n: number }> }>('p1', 'flaky', 'project', NOW);
+    const second = await service.read<{ rows: Array<{ n: number }> }>(
+      'p1',
+      'flaky',
+      'project',
+      NOW,
+    );
+    expect(second.value).toBe(first.value);
+    expect(repository.find).toHaveBeenCalledTimes(2);
+    expect(repository.payload).toHaveBeenCalledTimes(1);
+    expect(Object.isFrozen(first.value.rows[0])).toBe(true);
+    expect(service.cacheStats()).toMatchObject({ entries: 1, hits: 1, misses: 1 });
+
+    repository.find.mockResolvedValueOnce({ ...stored, version: '2|11:13:' });
+    repository.payload.mockResolvedValueOnce({ version: '2|11:13:', json: '{"rows":[]}' });
+    const third = await service.read('p1', 'flaky', 'project', NOW);
+    expect(third.value).toEqual({ rows: [] });
+    expect(repository.payload).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads the payload on every request when the cache is disabled', async () => {
+    const stored = {
+      payload: { n: 3 },
+      computedAt: new Date(NOW.getTime() - 60_000),
+      validUntil: null,
+      readAt: NOW,
+      clean: true,
+      version: '1|10:12:',
+    };
+    const { service, repository } = setup(true, stored, 0);
+    await service.read('p1', 'flaky', 'project', NOW);
+    await service.read('p1', 'flaky', 'project', NOW);
+    expect(repository.payload).toHaveBeenCalledTimes(2);
+    expect(service.cacheStats().entries).toBe(0);
+  });
+
   it('recomputes a dirty projection and stores it with the snapshot taken first', async () => {
-    const stored = { payload: {}, computedAt: NOW, validUntil: null, readAt: NOW, clean: false };
+    const stored = {
+      payload: {},
+      computedAt: NOW,
+      validUntil: null,
+      readAt: NOW,
+      clean: false,
+      version: '1|10:12:',
+    };
     const { service, builder, repository } = setup(true, stored);
     const read = await service.read('p1', 'flaky', 'project', NOW);
     expect(read).toMatchObject({ source: 'live', value: { at: NOW.toISOString(), n: 1 } });

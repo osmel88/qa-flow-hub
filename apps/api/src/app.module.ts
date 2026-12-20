@@ -4,6 +4,7 @@ import { RequestContextMiddleware } from './common/middleware/request-context.mi
 import { AppConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { DomainEventsModule } from './events/domain-events.module';
+import { ObservabilityModule } from './observability/observability.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -54,6 +55,7 @@ import { TraceabilityModule } from './modules/traceability/traceability.module';
   imports: [
     AppConfigModule,
     DatabaseModule,
+    ObservabilityModule,
     // In-process event bus. Audit and future integration side effects subscribe
     // to domain events instead of being called inline from services.
     EventEmitterModule.forRoot({ global: true, wildcard: true, verboseMemoryLeak: true }),

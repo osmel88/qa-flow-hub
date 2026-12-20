@@ -4,6 +4,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { TenantContextService } from '../../database/tenant-context.service';
 import { NotFoundError } from '../../errors';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { ProjectionCache, ProjectionCacheStats } from './projection-cache';
 import { isServable, jsonRoundTrip } from './projection-freshness';
 import { ProjectionsRepository } from './projections.repository';
 
@@ -43,13 +44,20 @@ const TOUCH_AFTER_MS = 3_600_000;
 export class ProjectionsService {
   private readonly logger = new Logger(ProjectionsService.name);
   private readonly builders = new Map<ProjectionKind, ProjectionBuilder>();
+  private readonly cache: ProjectionCache;
 
   constructor(
     private readonly projections: ProjectionsRepository,
     private readonly config: AppConfigService,
     private readonly tenant: TenantContextService,
     private readonly access: ProjectAccessService,
-  ) {}
+  ) {
+    this.cache = new ProjectionCache(config.projections.cacheBytes);
+  }
+
+  cacheStats(): ProjectionCacheStats {
+    return this.cache.stats();
+  }
 
   get enabled(): boolean {
     return this.config.projections.enabled;
@@ -88,15 +96,18 @@ export class ProjectionsService {
         return null;
       });
     if (stored !== null && isServable(stored, now, this.config.projections.freshnessMs)) {
-      if (now.getTime() - stored.readAt.getTime() > TOUCH_AFTER_MS) {
-        await this.projections.touch(projectId, kind, scopeKey).catch(() => undefined);
+      const value = await this.storedValue(projectId, kind, scopeKey, stored.version);
+      if (value !== undefined) {
+        if (now.getTime() - stored.readAt.getTime() > TOUCH_AFTER_MS) {
+          await this.projections.touch(projectId, kind, scopeKey).catch(() => undefined);
+        }
+        return {
+          value: value as T,
+          computedAt: stored.computedAt,
+          validUntil: stored.validUntil,
+          source: 'projection',
+        };
       }
-      return {
-        value: stored.payload as T,
-        computedAt: stored.computedAt,
-        validUntil: stored.validUntil,
-        source: 'projection',
-      };
     }
     const built = await this.rebuild(projectId, kind, scopeKey, now, builder);
     return {
@@ -211,6 +222,29 @@ export class ProjectionsService {
         this.logger.warn(`Projection store failed (${kind} ${scopeKey}): ${message(error)}`);
       });
     return { value, validUntil: live.validUntil };
+  }
+
+  /**
+   * The parsed payload of the version just validated: from the cache, or read
+   * and parsed once. A row replaced in between is newer, hence at least as
+   * fresh, and is served under its own version. `undefined` if the row vanished.
+   */
+  private async storedValue(
+    projectId: string,
+    kind: ProjectionKind,
+    scopeKey: string,
+    version: string,
+  ): Promise<unknown> {
+    const key = `${this.tenant.get()?.organizationId ?? ''}:${projectId}:${kind}:${scopeKey}`;
+    const cached = this.cache.get(key, version);
+    if (cached !== undefined) return cached;
+    const row = await this.projections
+      .payload(projectId, kind, scopeKey)
+      .catch((error: unknown) => {
+        this.logger.warn(`Projection read failed (${kind} ${scopeKey}): ${message(error)}`);
+        return null;
+      });
+    return row === null ? undefined : this.cache.put(key, row.version, row.json);
   }
 
   private builder(kind: ProjectionKind): ProjectionBuilder {

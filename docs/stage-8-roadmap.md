@@ -780,6 +780,42 @@ Builds on `HttpMetrics`, the outbox worker, S8-F1 workers,
 The scale and verification side of 67, 70 and 72 (query volume with many plans
 and cycles), with measured evidence instead of assumptions.
 
+### As built
+
+- **Dataset:** `npm run perf:seed -w @qa-flow-hub/api` recreates
+  `qa_flow_hub_perf` (refuses names without `_perf`), applies migrations,
+  inserts a deterministic dataset (seed `20261214`): 2 organizations, 54
+  projects, 10 300 test cases, 63 348 results, 2 590 requirements, 1 030 work
+  items, 665 defects, 61 releases, 63 plans, 126 cycles, 533 risk
+  assessments; project `PERF` alone has 5 000 cases, 1 000 requirements, 500
+  work items and ~50 000 results. Projections, history and gap events are
+  derived by the workers. `perf:clean` drops it. Never used as a dev seed.
+- **Benchmark:** `perf:bench` (p50/p95/p99 nearest rank, throughput, queries
+  per request from `db_queries_total`, JSON output). Run by hand, not in CI:
+  numbers from shared runners would be noise (deviation from "CI job on
+  demand").
+- **Optimizations** (no new index was justified): projection payload LRU
+  cache (`PROJECTIONS_CACHE_MB`, 64), batched plan/cycle progress shared by
+  QA metrics and readiness, set-based coverage SQL in the legacy organization
+  dashboard, QA metrics evolution with `force_custom_plan` and hash joins,
+  aggregate JSON rows. Fixed on the way: QA metrics 500 (pool exhaustion) and
+  the flaky list sorting a cached payload in place.
+- **Results:** every measured endpoint meets its budget except QA metrics
+  (p95 ~0.75 s for ≤ 500 ms); release readiness is close to its budget. Table
+  in [`performance.md`](performance.md); remaining work in debt 81.
+- **Migration** `20270718100000_operational_metrics`: `operational_backlog()`
+  (`SECURITY DEFINER`, counts only, executable by `qaflow_app`).
+- **Metrics:** worker passes/duration/items/last success, backlog items and
+  age per queue, outbox retry/exhaustion/dedupe, readiness snapshot failures,
+  `db_queries_total`, `backlog_read_errors_total`; closed label sets only.
+- **Correlation:** each worker pass has its own `requestId`
+  (`<worker>-<uuid>`), kept by `runAsSystem()`.
+- **Drills:** backup 4 s / 17 MB, restore drill 8 s with migrations, RLS,
+  grants and per-tenant counts identical; worker restart absorbed 54 dirty
+  projects in ~34 s without errors. Runbook in `deployment.md`.
+- `/health`, `/health/ready`, ports and start commands unchanged.
+- ADR 0031, course chapter 86, debt entry 81.
+
 ---
 
 ## Stage 7 debt that stays outside Stage 8

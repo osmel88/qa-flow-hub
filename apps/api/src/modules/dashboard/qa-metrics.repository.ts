@@ -273,14 +273,28 @@ export class QaMetricsRepository extends TenantAwareRepository {
    * window plus the newest `window` (flaky rules) of each case before it, enough
    * to classify each case at the end of any bucket.
    */
-  evolutionSamples(
+  async evolutionSamples(
     tx: PrismaTransaction,
     scope: QaScope,
     window: number,
   ): Promise<EvolutionSample[]> {
     const { period } = scope;
-    return tx.$queryRaw<EvolutionSample[]>`
-      SELECT w."testCaseId", w.status, w."executedAt", w."caseVersion", w."iterationKey"
+    // Prepared statements switch to a generic plan after five executions; for
+    // this query it estimated 6 rows instead of 50k, lost the parallel scan and
+    // sorted on disk (377 ms vs 208 ms on the S8-F6 dataset). This transaction
+    // only reads, so planning each execution for its own values is cheap.
+    // The rows come back as one JSON document: decoding ~50k rows through the
+    // query engine cost more than running the query (S8-F6).
+    // The tenant predicate hides the row count from the planner (~1k estimated,
+    // 50k actual), so it picked 50k index lookups per join: 380 ms vs 250 ms
+    // with hash joins. Both settings are reset once the query has run.
+    await tx.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`;
+    await tx.$executeRaw`SET LOCAL enable_nestloop = off`;
+    const [result] = await tx.$queryRaw<Array<{ rows: string }>>`
+      SELECT COALESCE(json_agg(json_build_array(
+               w."testCaseId", w.status, floor(extract(epoch FROM w."executedAt") * 1000)::bigint,
+               w."caseVersion", w."iterationKey"
+             )), '[]')::text AS "rows"
       FROM (
         SELECT rc."testCaseId", t.status::text AS status, t."executedAt",
                COALESCE(t."caseVersion", rc."caseVersion") AS "caseVersion", rc."iterationKey",
@@ -298,7 +312,19 @@ export class QaMetricsRepository extends TenantAwareRepository {
           AND t.status IN ('passed', 'failed')
           AND t."executedAt" < ${period.to}
       ) w
-      WHERE w."executedAt" >= ${period.from} OR w.rank <= ${window}
-      ORDER BY w."executedAt" ASC`;
+      WHERE w."executedAt" >= ${period.from} OR w.rank <= ${window}`;
+    await tx.$executeRaw`RESET enable_nestloop`;
+    await tx.$executeRaw`RESET plan_cache_mode`;
+    const rows = JSON.parse(result?.rows ?? '[]') as Array<
+      [string, EvolutionSample['status'], number, number | null, string]
+    >;
+    rows.sort((a, b) => a[2] - b[2]);
+    return rows.map(([testCaseId, status, executedAt, caseVersion, iterationKey]) => ({
+      testCaseId,
+      status,
+      executedAt: new Date(executedAt),
+      caseVersion,
+      iterationKey,
+    }));
   }
 }

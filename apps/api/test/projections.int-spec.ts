@@ -306,6 +306,8 @@ describe('Incremental projections', () => {
       expect(normalize(ok<unknown>(await getOn(path))), path).toEqual(normalize(live));
       // The second read is served from the stored projections.
       expect(normalize(ok<unknown>(await getOn(path))), path).toEqual(normalize(live));
+      // The third from the in-memory cache, whose payloads are frozen (S8-F6).
+      expect(normalize(ok<unknown>(await getOn(path))), path).toEqual(normalize(live));
     }
   };
 

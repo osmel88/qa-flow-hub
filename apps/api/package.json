@@ -20,7 +20,10 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:grant-app-role": "tsx prisma/grant-app-role.ts",
-    "db:reset": "prisma migrate reset --force"
+    "db:reset": "prisma migrate reset --force",
+    "perf:seed": "tsx scripts/perf/seed.ts",
+    "perf:clean": "tsx scripts/perf/clean.ts",
+    "perf:bench": "tsx scripts/perf/bench.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

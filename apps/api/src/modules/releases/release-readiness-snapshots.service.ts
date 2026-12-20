@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { OperationalMetrics } from '../../observability/operational-metrics';
 import { AuditAction, Prisma } from '@prisma/client';
 import {
   READINESS_SNAPSHOT_SCHEMA_VERSION,
@@ -59,6 +60,7 @@ export class ReleaseReadinessSnapshotsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly quality: QualitySettingsService,
+    @Optional() private readonly operational?: OperationalMetrics,
   ) {}
 
   /** `POST /releases/:id/release`: publish with its `released` snapshot, atomically. */
@@ -176,6 +178,7 @@ export class ReleaseReadinessSnapshotsService {
     } catch (error: unknown) {
       if (error instanceof NotFoundError || isAccessError(error)) throw error;
       this.logger.error(`Readiness snapshot of release ${releaseId} failed: ${message(error)}`);
+      this.operational?.readinessSnapshotFailed('compute');
       throw new ReadinessSnapshotFailedError(releaseId);
     }
   }
@@ -231,6 +234,7 @@ export class ReleaseReadinessSnapshotsService {
       return row.id;
     } catch (error: unknown) {
       this.logger.error(`Storing the readiness snapshot of ${releaseId} failed: ${message(error)}`);
+      this.operational?.readinessSnapshotFailed('store');
       throw new ReadinessSnapshotFailedError(releaseId);
     }
   }

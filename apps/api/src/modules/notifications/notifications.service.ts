@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { OperationalMetrics } from '../../observability/operational-metrics';
 import { OnEvent } from '@nestjs/event-emitter';
 import { AuditAction, Notification, NotificationPreference } from '@prisma/client';
 import {
@@ -113,6 +114,7 @@ export class NotificationsService {
     private readonly tenant: TenantContextService,
     @Inject(EMAIL_ADAPTER) private readonly email: EmailAdapter,
     private readonly mockEmail: MockEmailAdapter,
+    @Optional() private readonly operational?: OperationalMetrics,
   ) {}
 
   // --- Listeners -------------------------------------------------------------
@@ -546,6 +548,7 @@ export class NotificationsService {
 
   private fail(row: Notification, reason: string): Promise<Notification> {
     const next = PERMANENT_FAILURES.has(reason) ? null : this.nextAttemptAt(row.attempts + 1);
+    this.operational?.notification(next === null ? 'retries_exhausted' : 'retry_scheduled');
     return this.notifications.markFailed(row.id, this.email.provider, reason, next);
   }
 

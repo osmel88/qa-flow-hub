@@ -71,27 +71,31 @@ export class QaMetricsService {
       scope.releaseId !== null ||
       scope.environment !== null;
 
-    const data = await this.metrics.read(async (tx) => ({
-      runs: await this.metrics.runCount(tx, scope),
-      execution: await this.metrics.execution(tx, scope),
-      buckets: await this.metrics.resultBuckets(tx, scope),
-      openDefects: await this.metrics.openDefects(tx, scope, filtered),
-      raised: await this.metrics.defectsRaised(tx, scope),
-      sessions: await this.metrics.sessionGroups(tx, scope),
-      findings: await this.metrics.findingGroups(tx, scope),
-      evolution: await this.metrics.evolutionSamples(tx, scope, quality.config.flaky.window),
-    }));
-    const [planRefs, cycleRefs, flakyCounts] = await Promise.all([
-      this.metrics.plans(scope, QA_METRICS_LIST_LIMIT),
-      this.metrics.cycles(scope, QA_METRICS_LIST_LIMIT),
-      this.flaky.statusCounts(project.id),
-    ]);
-    const plans = await Promise.all(
-      planRefs.map(async (ref) => progressRow(ref, await this.plans.progress(ref.id))),
-    );
-    const cycles = await Promise.all(
-      cycleRefs.map(async (ref) => progressRow(ref, await this.cycles.progress(ref.id))),
-    );
+    // Two independent transactions in parallel (S8-F6): the result aggregates
+    // and evolution, and the plan/cycle progress. Each side stays sequential,
+    // so a request holds at most two pooled connections.
+    const [data, { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress }] =
+      await Promise.all([
+        this.metrics.read(async (tx) => ({
+          runs: await this.metrics.runCount(tx, scope),
+          execution: await this.metrics.execution(tx, scope),
+          buckets: await this.metrics.resultBuckets(tx, scope),
+          openDefects: await this.metrics.openDefects(tx, scope, filtered),
+          raised: await this.metrics.defectsRaised(tx, scope),
+          sessions: await this.metrics.sessionGroups(tx, scope),
+          findings: await this.metrics.findingGroups(tx, scope),
+          evolution: await this.metrics.evolutionSamples(tx, scope, quality.config.flaky.window),
+        })),
+        this.progress(project.id, scope),
+      ]);
+    const plans = planRefs.flatMap((ref) => {
+      const progress = planProgress.get(ref.id);
+      return progress === undefined ? [] : [progressRow(ref, progress)];
+    });
+    const cycles = cycleRefs.flatMap((ref) => {
+      const progress = cycleProgress.get(ref.id);
+      return progress === undefined ? [] : [progressRow(ref, progress)];
+    });
 
     const execution = executionKpis(data.execution);
     const openBySeverity = zero(DEFECT_SEVERITIES);
@@ -161,6 +165,19 @@ export class QaMetricsService {
         defectsCreated,
       },
     };
+  }
+
+  /**
+   * Plan and cycle progress, batched (S8-F6): one transaction per list
+   * instead of one full progress (case list, reviews, defects) per item.
+   */
+  private async progress(projectId: string, scope: QaScope) {
+    const planRefs = await this.metrics.plans(scope, QA_METRICS_LIST_LIMIT);
+    const cycleRefs = await this.metrics.cycles(scope, QA_METRICS_LIST_LIMIT);
+    const flakyCounts = await this.flaky.statusCounts(projectId);
+    const planProgress = await this.plans.progressSummaries(planRefs.map((ref) => ref.id));
+    const cycleProgress = await this.cycles.progressSummaries(cycleRefs.map((ref) => ref.id));
+    return { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress };
   }
 
   /** Every filter must name a resource of this project; anything else is a 404. */
@@ -246,19 +263,37 @@ function evolution(
   samples: readonly EvolutionSample[],
   rules: FlakyRules,
 ): QaMetricsFlakyPoint[] {
+  // Samples arrive in executedAt order, so each case's list is sorted and the
+  // samples before a bucket end are a prefix of it (S8-F6: no per-bucket filter).
   const byCase = new Map<string, EvolutionSample[]>();
   for (const sample of samples) {
-    byCase.set(sample.testCaseId, [...(byCase.get(sample.testCaseId) ?? []), sample]);
+    const list = byCase.get(sample.testCaseId);
+    if (list === undefined) byCase.set(sample.testCaseId, [sample]);
+    else list.push(sample);
   }
+  // A case without new samples in a bucket keeps the status it had.
+  const cases = [...byCase.values()];
+  const prefix = cases.map(() => 0);
+  const status: Array<FlakyStatus | null> = cases.map(() => null);
   return bucketStarts(period).map((start) => {
     const end = bucketEnd(start, period);
+    const endMs = end.getTime();
     const counts: Record<FlakyStatus, number> = zero(FLAKY_STATUSES);
-    for (const caseSamples of byCase.values()) {
-      const before = caseSamples.filter((sample) => sample.executedAt.getTime() < end.getTime());
-      if (before.length > 0) {
-        counts[analyzeFlakiness(before, rules).status] += 1;
+    cases.forEach((caseSamples, index) => {
+      const previous = prefix[index]!;
+      let length = previous;
+      while (length < caseSamples.length && caseSamples[length]!.executedAt.getTime() < endMs) {
+        length += 1;
       }
-    }
+      prefix[index] = length;
+      if (length > previous) {
+        // analyzeFlakiness only reads the newest `window` samples.
+        const from = Math.max(0, length - rules.window);
+        status[index] = analyzeFlakiness(caseSamples.slice(from, length), rules).status;
+      }
+      const current = status[index];
+      if (current !== null && current !== undefined) counts[current] += 1;
+    });
     return {
       bucketStart: start.toISOString(),
       bucketEnd: end.toISOString(),

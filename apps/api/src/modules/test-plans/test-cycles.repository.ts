@@ -4,6 +4,7 @@ import { Paginated, PaginationQuery, buildPaginationMeta } from '@qa-flow-hub/sh
 import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
+import { liveRunCaseRows } from './run-case-rows';
 import { ScopeCase } from './test-plans.repository';
 
 export const CYCLE_INCLUDE = {
@@ -171,32 +172,25 @@ export class TestCyclesRepository extends TenantAwareRepository {
   }
 
   async runCases(cycleId: string, tx: PrismaTransaction) {
+    const runIds = (await this.runIdsOf([cycleId], tx)).get(cycleId) ?? [];
+    return { runIds, rows: await liveRunCaseRows(tx, this.organizationId, runIds) };
+  }
+
+  /** Run ids of several cycles at once. */
+  async runIdsOf(
+    cycleIds: readonly string[],
+    tx: PrismaTransaction,
+  ): Promise<Map<string, string[]>> {
     const runs = await tx.testCycleRun.findMany({
-      where: { cycleId, organizationId: this.organizationId },
-      select: { testRunId: true },
+      where: { cycleId: { in: [...cycleIds] }, organizationId: this.organizationId },
+      select: { cycleId: true, testRunId: true },
     });
-    const runIds = runs.map((row) => row.testRunId);
-    const rows = await tx.testRunCase.findMany({
-      where: {
-        organizationId: this.organizationId,
-        testRunId: { in: runIds },
-        testRun: { deletedAt: null, status: { not: 'aborted' } },
-      },
-      select: {
-        testCaseId: true,
-        latestStatus: true,
-        testRun: { select: { id: true, name: true } },
-        results: { orderBy: { executedAt: 'desc' }, take: 1, select: { executedAt: true } },
-      },
-    });
-    return {
-      runIds,
-      rows: rows.map((row) => ({
-        testCaseId: row.testCaseId,
-        status: row.latestStatus,
-        run: row.testRun,
-        executedAt: row.results[0]?.executedAt ?? null,
-      })),
-    };
+    const byCycle = new Map<string, string[]>(cycleIds.map((id) => [id, []]));
+    for (const run of runs) byCycle.get(run.cycleId)?.push(run.testRunId);
+    return byCycle;
+  }
+
+  findManyByIds(ids: readonly string[], tx: PrismaTransaction) {
+    return tx.testCycle.findMany({ where: this.scope({ id: { in: [...ids] } }) });
   }
 }

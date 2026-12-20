@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { OperationalMetrics } from '../observability/operational-metrics';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { TenantContextService } from './tenant-context.service';
@@ -69,13 +70,23 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   constructor(
     config: AppConfigService,
     private readonly tenant: TenantContextService,
+    @Optional() operational?: OperationalMetrics,
   ) {
+    const countQueries = config.metrics.enabled && operational !== undefined;
     super({
       datasources: { db: { url: config.databaseUrl } },
-      log: config.isProduction
-        ? [{ emit: 'event', level: 'warn' }, { emit: 'event', level: 'error' }]
-        : [{ emit: 'event', level: 'warn' }, { emit: 'event', level: 'error' }],
+      log: [
+        { emit: 'event', level: 'warn' },
+        { emit: 'event', level: 'error' },
+        // Only counted (db_queries_total, S8-F6); the statement is never read.
+        ...(countQueries ? [{ emit: 'event' as const, level: 'query' as const }] : []),
+      ],
     });
+    if (countQueries) {
+      (this as unknown as { $on(event: 'query', listener: () => void): void }).$on('query', () =>
+        operational.dbQuery(),
+      );
+    }
 
     this.scoped = withRowLevelSecurity(this, this.tenant);
   }

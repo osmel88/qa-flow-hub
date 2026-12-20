@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { OperationalMetrics } from '../../observability/operational-metrics';
 import {
   Notification,
   NotificationPreference,
@@ -50,6 +51,7 @@ export class NotificationsRepository {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly tenant: TenantContextService,
+    @Optional() private readonly operational?: OperationalMetrics,
   ) {}
 
   private get prisma() {
@@ -80,6 +82,7 @@ export class NotificationsRepository {
       });
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        this.operational?.notification('deduplicated');
         return null;
       }
       throw error;

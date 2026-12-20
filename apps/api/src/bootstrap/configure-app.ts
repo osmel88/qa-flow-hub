@@ -7,7 +7,9 @@ import type { FastifyRequest } from 'fastify';
 import { AppConfigService } from '../config/app-config.service';
 import { AllExceptionsFilter } from '../errors/all-exceptions.filter';
 import { RateLimitedError } from '../errors';
+import { BacklogProbe } from '../observability/backlog.probe';
 import { HttpMetrics, UNMATCHED_ROUTE } from '../observability/http-metrics';
+import { OperationalMetrics } from '../observability/operational-metrics';
 import { BILLING_WEBHOOK_ROUTE } from '../modules/billing/billing-webhooks.controller';
 import { prefixOf, tokenFromHeaders } from '../modules/automation/api-key-token';
 import { INGEST_ROUTE } from '../modules/automation/ingestion.controller';
@@ -217,21 +219,23 @@ export async function configureApp(
 
   if (config.metrics.enabled) {
     const expected = config.metrics.token;
-    fastify.get('/metrics', (request, reply) => {
+    const operational = app.get(OperationalMetrics);
+    const backlog = app.get(BacklogProbe);
+    fastify.get('/metrics', async (request, reply) => {
       if (expected !== null && !bearerMatches(request.headers.authorization, expected)) {
-        void reply.status(401).send({
+        return reply.status(401).send({
           error: {
             code: 'UNAUTHENTICATED',
             message: 'A valid metrics token is required',
             requestId: String(request.id),
           },
         });
-        return;
       }
-      void reply
+      const queues = await backlog.sample();
+      return reply
         .header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
         .header('Cache-Control', 'no-store')
-        .send(metrics.render());
+        .send(metrics.render() + operational.render(queues));
     });
   }
 

@@ -28,9 +28,21 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { TestCaseReviewPolicyService } from '../test-design/test-case-review-policy.service';
+import { groupBy, rowsByCase } from './run-case-rows';
 import { CycleRow, TestCyclesRepository } from './test-cycles.repository';
 import { ScopeCase, TestPlansRepository } from './test-plans.repository';
-import { OPEN_DEFECTS, TestPlansService, caseProgress, isoDay, toDate } from './test-plans.service';
+import {
+  OPEN_DEFECTS,
+  ProgressSummary,
+  TestPlansService,
+  caseProgress,
+  isoDay,
+  toDate,
+} from './test-plans.service';
+
+export type CycleProgressSummary = ProgressSummary & {
+  cycle: { id: string; name: string; status: TestCycleStatus };
+};
 
 const CYCLE = 'Test cycle';
 const PLAN = 'Test plan';
@@ -291,10 +303,11 @@ export class TestCyclesService {
           scope.map((entry) => entry.testCaseId),
           tx,
         );
+        const byCase = rowsByCase(rows);
         const cases: Array<PlanCaseProgress & { inRun: boolean }> = scope.map((entry) =>
           caseProgress(
             entry,
-            rows.filter((row) => row.testCaseId === entry.testCaseId),
+            byCase.get(entry.testCaseId) ?? [],
             reviews.get(entry.testCaseId) ?? null,
           ),
         );
@@ -320,10 +333,74 @@ export class TestCyclesService {
     );
   }
 
+  /** Counts of several cycles of one project in one snapshot (S8-F6); see the plan variant. */
+  async progressSummaries(ids: readonly string[]): Promise<Map<string, CycleProgressSummary>> {
+    if (ids.length === 0) return new Map();
+    return this.prisma.runInTransaction(
+      async (tx) => {
+        const cycles = await this.cycles.findManyByIds(ids, tx);
+        for (const projectId of new Set(cycles.map((cycle) => cycle.projectId))) {
+          await this.access.assertRouteAccess(projectId, CYCLE);
+        }
+        const runIds = await this.cycles.runIdsOf(ids, tx);
+        const rows = await this.plans.liveRunCases([...new Set([...runIds.values()].flat())], tx);
+        const byRun = groupBy(rows, (row) => row.testRunId);
+        const scopes = await this.scopesOf(cycles, tx);
+        const summaries = new Map<string, CycleProgressSummary>();
+        for (const cycle of cycles) {
+          const scope = scopes.get(cycle.id) ?? [];
+          const byCase = rowsByCase(
+            (runIds.get(cycle.id) ?? []).flatMap((runId) => byRun.get(runId) ?? []),
+          );
+          const cases = scope.map((entry) =>
+            caseProgress(entry, byCase.get(entry.testCaseId) ?? []),
+          );
+          summaries.set(cycle.id, {
+            cycle: { id: cycle.id, name: cycle.name, status: cycle.status as TestCycleStatus },
+            ...computePlanProgress(cases),
+          });
+        }
+        return summaries;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   // --- internals -------------------------------------------------------------
 
   /** Frozen: the cycle's own snapshot. Planned: whatever the plan holds now. */
-  private async scopeOf(cycle: CycleRow, tx: PrismaTransaction): Promise<ScopeCase[]> {
+  /** `scopeOf` for several cycles: their plans' live scopes in one query per project. */
+  private async scopesOf(
+    cycles: ReadonlyArray<Pick<CycleRow, 'id' | 'frozenAt' | 'testPlanId'>>,
+    tx: PrismaTransaction,
+  ): Promise<Map<string, ScopeCase[]>> {
+    const scopes = new Map<string, ScopeCase[]>();
+    const open = cycles.filter((cycle) => cycle.frozenAt === null);
+    for (const cycle of cycles) {
+      if (cycle.frozenAt !== null)
+        scopes.set(cycle.id, await this.cycles.frozenScope(cycle.id, tx));
+    }
+    const plans = await tx.testPlan.findMany({
+      where: { id: { in: [...new Set(open.map((cycle) => cycle.testPlanId))] } },
+      select: { id: true, projectId: true, frozenAt: true, scopeVersion: true },
+    });
+    const planScopes = await this.planService.liveScopesByProject(
+      plans.filter((plan) => plan.frozenAt === null),
+      tx,
+    );
+    for (const plan of plans) {
+      if (plan.frozenAt !== null) {
+        planScopes.set(plan.id, await this.plans.frozenScope(plan.id, plan.scopeVersion, tx));
+      }
+    }
+    for (const cycle of open) scopes.set(cycle.id, planScopes.get(cycle.testPlanId) ?? []);
+    return scopes;
+  }
+
+  private async scopeOf(
+    cycle: Pick<CycleRow, 'id' | 'frozenAt' | 'testPlanId'>,
+    tx: PrismaTransaction,
+  ): Promise<ScopeCase[]> {
     if (cycle.frozenAt !== null) {
       return this.cycles.frozenScope(cycle.id, tx);
     }

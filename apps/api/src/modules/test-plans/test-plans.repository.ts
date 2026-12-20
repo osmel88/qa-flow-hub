@@ -4,6 +4,7 @@ import { Paginated, PaginationQuery, buildPaginationMeta } from '@qa-flow-hub/sh
 import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
+import { liveRunCaseRows } from './run-case-rows';
 
 export const PLAN_INCLUDE = {
   owner: { select: { id: true, fullName: true } },
@@ -174,46 +175,50 @@ export class TestPlansRepository extends TenantAwareRepository {
   // --- scope ---------------------------------------------------------------
 
   /** Live scope: direct cases plus the live cases of the plan's suites; direct wins. */
+  /**
+   * Direct cases plus the cases of selected (not deleted) suites, active and
+   * not archived. One join (S8-F6): the previous version sent every direct
+   * case id back as an `IN` list, ~100 ms per 500-case plan.
+   */
   async liveScope(planId: string, projectId: string, tx: PrismaTransaction): Promise<ScopeCase[]> {
-    const [direct, suites] = await Promise.all([
-      tx.testPlanCase.findMany({
-        where: { planId, organizationId: this.organizationId },
-        select: { testCaseId: true },
-      }),
-      tx.testPlanSuite.findMany({
-        where: { planId, organizationId: this.organizationId },
-        select: { suiteId: true },
-      }),
-    ]);
-    const cases = await tx.testCase.findMany({
-      where: this.active({
-        projectId,
-        archivedAt: null,
-        OR: [
-          { id: { in: direct.map((row) => row.testCaseId) } },
-          { suiteId: { in: suites.map((row) => row.suiteId) }, suite: { deletedAt: null } },
-        ],
-      }),
-      select: {
-        id: true,
-        key: true,
-        title: true,
-        version: true,
-        suiteId: true,
-        suite: { select: { name: true } },
-      },
-      orderBy: [{ key: 'asc' }],
-    });
-    const directIds = new Set(direct.map((row) => row.testCaseId));
-    return cases.map((row) => ({
-      testCaseId: row.id,
-      key: row.key,
-      title: row.title,
-      caseVersion: row.version,
-      suiteId: row.suiteId,
-      suiteName: row.suite.name,
-      source: directIds.has(row.id) ? 'direct' : 'suite',
-    }));
+    return (await this.liveScopes([planId], projectId, tx)).get(planId) ?? [];
+  }
+
+  /** Live scopes of several plans of one project in one query. */
+  async liveScopes(
+    planIds: readonly string[],
+    projectId: string,
+    tx: PrismaTransaction,
+  ): Promise<Map<string, ScopeCase[]>> {
+    const scopes = new Map<string, ScopeCase[]>(planIds.map((id) => [id, []]));
+    if (planIds.length === 0) return scopes;
+    const ids = [...planIds];
+    const rows = await tx.$queryRaw<
+      Array<Omit<ScopeCase, 'source'> & { planId: string; direct: boolean }>
+    >`
+      SELECT sc."planId", tc."id" AS "testCaseId", tc."key", tc."title", tc."version" AS "caseVersion",
+             tc."suiteId", su."name" AS "suiteName", bool_or(sc."direct") AS "direct"
+      FROM (
+        SELECT pc."planId", pc."testCaseId", true AS "direct"
+        FROM "test_plan_cases" pc
+        WHERE pc."organizationId" = ${this.organizationId} AND pc."planId" = ANY(${ids}::text[])
+        UNION ALL
+        SELECT ps."planId", c."id", false
+        FROM "test_plan_suites" ps
+        JOIN "test_suites" s ON s."id" = ps."suiteId" AND s."deletedAt" IS NULL
+        JOIN "test_cases" c ON c."suiteId" = ps."suiteId" AND c."organizationId" = ${this.organizationId}
+        WHERE ps."organizationId" = ${this.organizationId} AND ps."planId" = ANY(${ids}::text[])
+      ) sc
+      JOIN "test_cases" tc ON tc."id" = sc."testCaseId"
+      JOIN "test_suites" su ON su."id" = tc."suiteId"
+      WHERE tc."organizationId" = ${this.organizationId} AND tc."projectId" = ${projectId}
+        AND tc."deletedAt" IS NULL AND tc."archivedAt" IS NULL
+      GROUP BY sc."planId", tc."id", su."name"
+      ORDER BY sc."planId", tc."key" ASC`;
+    for (const { planId, direct, ...row } of rows) {
+      scopes.get(planId)?.push({ ...row, source: direct ? 'direct' : 'suite' });
+    }
+    return scopes;
   }
 
   async frozenScope(
@@ -288,33 +293,41 @@ export class TestPlansRepository extends TenantAwareRepository {
 
   /** Cases of the plan's live (not aborted, not deleted) runs with their latest result. */
   async runCases(planId: string, tx: PrismaTransaction) {
+    const runIds = (await this.runIdsOf([planId], tx)).get(planId) ?? [];
+    return { runIds, rows: await liveRunCaseRows(tx, this.organizationId, runIds) };
+  }
+
+  /** Cases of several live runs with their latest result time (S8-F6). */
+  liveRunCases(runIds: readonly string[], tx: PrismaTransaction) {
+    return liveRunCaseRows(tx, this.organizationId, runIds);
+  }
+
+  /** Run ids of several plans at once. */
+  async runIdsOf(
+    planIds: readonly string[],
+    tx: PrismaTransaction,
+  ): Promise<Map<string, string[]>> {
     const runs = await tx.testPlanRun.findMany({
-      where: { planId, organizationId: this.organizationId },
-      select: { testRunId: true },
+      where: { planId: { in: [...planIds] }, organizationId: this.organizationId },
+      select: { planId: true, testRunId: true },
     });
-    const runIds = runs.map((row) => row.testRunId);
-    const rows = await tx.testRunCase.findMany({
-      where: {
-        organizationId: this.organizationId,
-        testRunId: { in: runIds },
-        testRun: { deletedAt: null, status: { not: 'aborted' } },
-      },
+    const byPlan = new Map<string, string[]>(planIds.map((id) => [id, []]));
+    for (const run of runs) byPlan.get(run.planId)?.push(run.testRunId);
+    return byPlan;
+  }
+
+  findManyByIds(ids: readonly string[], tx: PrismaTransaction) {
+    return tx.testPlan.findMany({
+      where: this.scope({ id: { in: [...ids] } }),
       select: {
-        testCaseId: true,
-        latestStatus: true,
-        testRun: { select: { id: true, name: true } },
-        results: { orderBy: { executedAt: 'desc' }, take: 1, select: { executedAt: true } },
+        id: true,
+        name: true,
+        status: true,
+        projectId: true,
+        frozenAt: true,
+        scopeVersion: true,
       },
     });
-    return {
-      runIds,
-      rows: rows.map((row) => ({
-        testCaseId: row.testCaseId,
-        status: row.latestStatus,
-        run: row.testRun,
-        executedAt: row.results[0]?.executedAt ?? null,
-      })),
-    };
   }
 
   /** Live review state of scoped cases (S7-F10); a deleted case has none. */

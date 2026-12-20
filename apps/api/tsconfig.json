@@ -17,6 +17,6 @@
     // assigned by the ORM, so definite-assignment noise is not useful here.
     "strictPropertyInitialization": false
   },
-  "include": ["src/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"],
+  "include": ["src/**/*.ts", "prisma/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
   "exclude": ["dist", "node_modules"]
 }

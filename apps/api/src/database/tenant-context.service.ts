@@ -101,7 +101,9 @@ export class TenantContextService {
    */
   runAsSystem<T>(organizationId: string, work: () => T): T {
     const child: RequestContext = {
-      requestId: 'system',
+      // The worker pass's correlation id when there is one (S8-F6): only the
+      // id is inherited, never a user or a role.
+      requestId: this.storage.getStore()?.requestId ?? 'system',
       organizationId,
       role: OrganizationRole.organization_owner,
     };

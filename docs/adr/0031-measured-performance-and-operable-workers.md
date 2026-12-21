@@ -71,9 +71,44 @@ APM vendor), no change to `/health`, `/health/ready`, ports or start commands.
   bounded by `PROJECTIONS_CACHE_MB`.
 - Planner settings in one query are a hint that a future PostgreSQL version
   may not need; they are local to the transaction and documented in place.
-- QA metrics remains above its budget under concurrency (see the debt entry
-  81); the remaining cost is reading every in-window result to rebuild the
-  flaky evolution, which needs a projection of its own rather than more SQL
-  tuning.
+- QA metrics was above its budget under concurrency until the `qa_metrics`
+  projection (addendum below).
 - Operators get alertable series for every background worker without
   installing anything new.
+
+## Addendum: the `qa_metrics` projection
+
+The first S8-F6 measurement left QA metrics at p95 ~0.63–0.74 s. Profiling
+showed two branches of similar cost: the flaky evolution (every in-window
+result read and re-classified per request) and the cycle progress (every run
+case of the listed cycles). Both are recomputed from data that changes only
+on writes, so they became one more S8-F1 projection kind instead of more SQL
+tuning:
+
+- **Kind `qa_metrics`, scope `project`** (migration
+  `20270725100000_qa_metrics_projection` widens the `projections_kind`
+  check). One payload per project answers every period, bucket and filter:
+  - `flaky`: for every case, the instants where its detected status changes
+    between counted statuses (flaky/suspect/failing/other), computed with the
+    shared `analyzeFlakiness()` over the same newest `window` samples the
+    live path reads, one evaluation per distinct `executedAt`;
+  - `plans` / `cycles`: the progress summary of every unarchived plan and
+    cycle, from the same batched services the live path calls;
+  - `rules`: the flaky rules it was built with.
+- **Read:** the request still selects its plans/cycles live (filters apply
+  there) and takes their summaries from the payload; the evolution replays
+  the transitions up to each bucket end. Linear in transitions plus buckets.
+- **Fallback:** projections disabled, projection absent or stale (S8-F1
+  rebuilds it), rules differing from the stored ones, or a plan/cycle missing
+  from the payload: that part is computed live, as before.
+- **Invalidation:** no new trigger. Results, run cases, runs, test cases,
+  plans, cycles, their runs and scope items, and quality settings already
+  mark the project dirty; the existing worker rebuilds the row under the
+  organization's RLS context.
+- **Parity:** the live evolution remains the reference. Unit tests compare
+  replayed and live evolutions on generated histories (ties, iterations,
+  versions, three rule sets, seven windows, three buckets); integration tests
+  compare projection-on and projection-off responses for every filter, after
+  new and modified results, rule changes, worker passes and across tenants.
+
+QA metrics moved to p95 ~25–42 ms on the same dataset and benchmark.

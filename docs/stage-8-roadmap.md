@@ -800,9 +800,16 @@ and cycles), with measured evidence instead of assumptions.
   dashboard, QA metrics evolution with `force_custom_plan` and hash joins,
   aggregate JSON rows. Fixed on the way: QA metrics 500 (pool exhaustion) and
   the flaky list sorting a cached payload in place.
-- **Results:** every measured endpoint meets its budget except QA metrics
-  (p95 ~0.75 s for ≤ 500 ms); release readiness is close to its budget. Table
-  in [`performance.md`](performance.md); remaining work in debt 81.
+- **Results:** every measured endpoint meets its budget; release readiness is
+  close to its budget. QA metrics first measured p95 ~0.75 s and now 42 ms
+  with the `qa_metrics` projection below. Table in
+  [`performance.md`](performance.md); remaining work in debt 81.
+- **QA metrics projection** (migration `20270725100000_qa_metrics_projection`,
+  ADR 0031 addendum): new S8-F1 kind `qa_metrics`, one payload per project
+  with per-case flaky status transitions (shared `analyzeFlakiness()`), the
+  progress summaries of every unarchived plan and cycle, and the rules used.
+  Existing dirty marks and worker; live fallback for disabled, stale or
+  absent projections, other rules, or plans/cycles missing from the payload.
 - **Migration** `20270718100000_operational_metrics`: `operational_backlog()`
   (`SECURITY DEFINER`, counts only, executable by `qaflow_app`).
 - **Metrics:** worker passes/duration/items/last success, backlog items and

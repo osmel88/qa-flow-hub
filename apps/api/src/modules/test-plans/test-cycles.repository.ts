@@ -190,6 +190,15 @@ export class TestCyclesRepository extends TenantAwareRepository {
     return byCycle;
   }
 
+  /** Ids of the project's unarchived cycles. */
+  async unarchivedIdsOf(projectId: string): Promise<string[]> {
+    const rows = await this.prisma.testCycle.findMany({
+      where: this.scope({ projectId, archivedAt: null }),
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   findManyByIds(ids: readonly string[], tx: PrismaTransaction) {
     return tx.testCycle.findMany({ where: this.scope({ id: { in: [...ids] } }) });
   }

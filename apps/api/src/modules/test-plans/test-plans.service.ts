@@ -376,11 +376,27 @@ export class TestPlansService {
    * which already authorized the project; same arithmetic as `progress`.
    */
   async progressSummaries(ids: readonly string[]): Promise<Map<string, PlanProgressSummary>> {
+    return this.summaries(ids, true);
+  }
+
+  /**
+   * {@link progressSummaries} of every unarchived plan of a project the caller
+   * already authorized: the QA metrics projection stores them (S8-F6).
+   */
+  async projectProgressSummaries(projectId: string): Promise<Map<string, PlanProgressSummary>> {
+    return this.summaries(await this.plans.unarchivedIdsOf(projectId), false);
+  }
+
+  private async summaries(
+    ids: readonly string[],
+    authorize: boolean,
+  ): Promise<Map<string, PlanProgressSummary>> {
     if (ids.length === 0) return new Map();
     return this.prisma.runInTransaction(
       async (tx) => {
         const plans = await this.plans.findManyByIds(ids, tx);
-        for (const projectId of new Set(plans.map((plan) => plan.projectId))) {
+        const projects = authorize ? new Set(plans.map((plan) => plan.projectId)) : [];
+        for (const projectId of projects) {
           await this.access.assertRouteAccess(projectId, PLAN);
         }
         const runIds = await this.plans.runIdsOf(ids, tx);

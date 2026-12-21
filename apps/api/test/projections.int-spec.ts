@@ -627,6 +627,188 @@ describe('Incremental projections', () => {
     ok(await getOn(`/api/v1/projects/${acme.projectId}/projections/status`, viewer));
   });
 
+  describe('QA metrics projection (S8-F6)', () => {
+    type Point = { flaky: number; suspect: number; failing: number };
+    type Metrics = { flaky: { evolution: Point[] } };
+    const qaPath = (query = '', workspace = acme) =>
+      `/api/v1/projects/${workspace.projectId}/qa-metrics${query === '' ? '' : `?${query}`}`;
+    const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY).toISOString();
+    const offAs = async (path: string, account: TestAccount, workspace: TestWorkspace) => {
+      projections.enabled = false;
+      try {
+        return await requestOn('GET', path, as(account, undefined, workspace));
+      } finally {
+        projections.enabled = true;
+      }
+    };
+    /** Live, then projected (stored, then cached): the same answer every time. */
+    const qaParity = async (
+      queries: readonly string[],
+      account: TestAccount = acme.owner,
+      workspace: TestWorkspace = acme,
+    ) => {
+      for (const query of queries) {
+        const path = qaPath(query, workspace);
+        const live = normalize(ok<unknown>(await offAs(path, account, workspace)));
+        for (let read = 0; read < 3; read += 1) {
+          expect(normalize(ok<unknown>(await getOn(path, account, workspace))), path).toEqual(live);
+        }
+      }
+    };
+    const stored = (workspace = acme) =>
+      owner.projection.findFirst({
+        where: { projectId: workspace.projectId, kind: 'qa_metrics' },
+      });
+
+    const setup = async () => {
+      const f = await fixture();
+      const cycleId = ok<{ id: string }>(
+        await post('/api/v1/test-cycles', { testPlanId: f.planId, name: 'Cycle' }),
+        201,
+      ).id;
+      const queries = [
+        '',
+        `from=${iso(-60)}&to=${iso(1)}&bucket=week`,
+        `from=${iso(-14)}&to=${iso(0)}&bucket=day`,
+        `from=${iso(-200)}&to=${iso(-30)}&bucket=month`,
+        `testPlanId=${f.planId}`,
+        `testCycleId=${cycleId}`,
+        `releaseId=${f.releaseId}`,
+        `environmentId=${f.environmentId}`,
+      ];
+      return { f, cycleId, queries };
+    };
+
+    it('serves the flaky evolution and plan/cycle progress with live parity for every filter', async () => {
+      const { queries } = await setup();
+      await qaParity(queries);
+      const row = await stored();
+      expect(row?.scopeKey).toBe('project');
+      // The fixture has a case that alternates: the evolution is not trivially empty.
+      const view = ok<Metrics>(await getOn(qaPath()));
+      expect(view.flaky.evolution.some((point) => point.flaky + point.suspect > 0)).toBe(true);
+      // Projections off: QA metrics reads store nothing.
+      await owner.projection.deleteMany({ where: { kind: 'qa_metrics' } });
+      for (const query of queries) ok(await offAs(qaPath(query), acme.owner, acme));
+      expect(await stored()).toBeNull();
+      // Absent projection: the first read rebuilds it and answers as live does.
+      await qaParity(queries);
+      expect(await stored()).not.toBeNull();
+    });
+
+    it('follows new and modified results, and flaky rule changes, through dirty marks', async () => {
+      const { f, queries } = await setup();
+      await qaParity(queries);
+      const before = (await stored())!.computedAt;
+
+      // New results: the write marks the project dirty in its own transaction.
+      const marks = await owner.projectionDirtyMark.count();
+      for (const status of ['F', 'F', 'F', 'P'])
+        await run({ [f.cases.flaky]: status, [f.cases.passing]: 'F' });
+      expect(await owner.projectionDirtyMark.count()).toBeGreaterThan(marks);
+      await qaParity(queries);
+      expect((await stored())!.computedAt.getTime()).toBeGreaterThan(before.getTime());
+
+      // Modified results (status and instant), as an import correcting history would.
+      await owner.testResult.update({
+        where: { id: f.main.results[f.cases.failing] as string },
+        data: { status: 'failed', executedAt: new Date(Date.now() - 20 * DAY) },
+      });
+      await owner.testResult.updateMany({
+        where: { testRunId: f.main.runId, status: 'passed' },
+        data: { status: 'failed' },
+      });
+      await qaParity(queries);
+
+      // Rules are part of the payload: a change re-evaluates every case.
+      const settingsPath = `/api/v1/projects/${acme.projectId}/quality-settings`;
+      const current = ok<{ version: number; config: { flaky: Record<string, number> } }>(
+        await getOn(settingsPath),
+      );
+      ok(
+        await put(settingsPath, {
+          version: current.version,
+          config: {
+            ...current.config,
+            flaky: { ...current.config.flaky, window: 5, minExecutions: 3, minFlips: 1 },
+          },
+        }),
+      );
+      await qaParity(queries);
+      expect(((await stored())!.payload as { rules: { window: number } }).rules.window).toBe(5);
+    });
+
+    it('is rebuilt by the existing worker after writes and recovers from a failed pass', async () => {
+      const { f, queries } = await setup();
+      await qaParity(queries);
+      ok(
+        await post(
+          `/api/v1/test-runs/${f.main.runId}/cases/${f.main.rows[f.cases.failing]}/results`,
+          { status: 'failed' },
+        ),
+        201,
+      );
+      const before = (await stored())!.computedAt;
+      const pass = await on.get(ProjectionsService).drain();
+      expect(pass.failed).toBe(0);
+      expect((await stored())!.computedAt.getTime()).toBeGreaterThan(before.getTime());
+      const status = ok<{ projections: Array<{ kind: string; fresh: boolean }> }>(
+        await getOn(`/api/v1/projects/${acme.projectId}/projections/status`),
+      );
+      expect(status.projections.find((row) => row.kind === 'qa_metrics')?.fresh).toBe(true);
+      await qaParity(queries);
+
+      // A pass that dies mid-way (stale row, expired lease) is picked up by the next one.
+      await owner.$executeRaw`UPDATE "projections" SET "computedAt" = now() - interval '2 hours', "leaseUntil" = now() - interval '1 minute' WHERE "kind" = 'qa_metrics'`;
+      const recovery = await on.get(ProjectionsService).drain();
+      expect(recovery.claimed).toBeGreaterThan(0);
+      expect(recovery.failed).toBe(0);
+      await qaParity(queries);
+    });
+
+    it('keeps each tenant on its own projection under Row Level Security', async () => {
+      const { queries } = await setup();
+      await qaParity(queries);
+      // The other tenant: own data, own projection, own parity.
+      const otherSuite = ok<{ id: string }>(
+        await post(
+          '/api/v1/test-suites',
+          { projectId: globex.projectId, name: 'Globex' },
+          globex.owner,
+          globex,
+        ),
+        201,
+      ).id;
+      const otherCase = ok<{ id: string }>(
+        await post(
+          '/api/v1/test-cases',
+          { suiteId: otherSuite, title: 'Globex case' },
+          globex.owner,
+          globex,
+        ),
+        201,
+      ).id;
+      await qaParity([''], globex.owner, globex);
+      expect(await stored(globex)).not.toBeNull();
+      expect(otherCase).not.toBe('');
+
+      const kinds = async (organizationId: string) =>
+        appRole.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.current_organization', ${organizationId}, TRUE)`;
+          return tx.$queryRaw<
+            Array<{ projectId: string }>
+          >`SELECT "projectId" FROM "projections" WHERE "kind" = 'qa_metrics'`;
+        });
+      expect((await kinds(acme.organizationId)).map((row) => row.projectId)).toEqual([
+        acme.projectId,
+      ]);
+      expect((await kinds(globex.organizationId)).map((row) => row.projectId)).toEqual([
+        globex.projectId,
+      ]);
+      expect((await getOn(qaPath('', globex))).statusCode).toBe(404);
+    });
+  });
+
   it('filters QA metrics by the stable environment, not by its name', async () => {
     const a = await testCase('Case A');
     const environmentId = ok<{ id: string }>(

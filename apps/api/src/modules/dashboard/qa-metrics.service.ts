@@ -1,22 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import {
   DEFECT_SEVERITIES,
   DefectSeverity,
-  FLAKY_STATUSES,
   FlakyRules,
-  FlakyStatus,
   QA_METRICS_LIST_LIMIT,
-  QaMetricsFlakyPoint,
   QaMetricsProgressRow,
   QaMetricsQuery,
   QaMetricsTrendPoint,
   QaMetricsView,
   ResolvedPeriod,
-  analyzeFlakiness,
   bucketStarts,
   defectDensity,
   executionKpis,
-  nextBucket,
   percentage,
   resolveAnalyticsPeriod,
   sampledRates,
@@ -24,27 +19,35 @@ import {
 } from '@qa-flow-hub/shared';
 import { NotFoundError } from '../../errors';
 import { FlakyService } from '../flaky/flaky.service';
+import { ProjectionsService } from '../projections/projections.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ProjectsRepository } from '../projects/projects.repository';
 import { QualitySettingsService } from '../quality-settings/quality-settings.service';
-import { TestCyclesService } from '../test-plans/test-cycles.service';
-import { TestPlansService } from '../test-plans/test-plans.service';
+import { CycleProgressSummary, TestCyclesService } from '../test-plans/test-cycles.service';
+import { PlanProgressSummary, TestPlansService } from '../test-plans/test-plans.service';
 import {
-  EvolutionSample,
-  ProgressRef,
-  QaMetricsRepository,
-  QaScope,
-  ResultBucket,
-} from './qa-metrics.repository';
+  FlakyTransitions,
+  bucketEnd,
+  evolution,
+  flakyTransitions,
+  replayEvolution,
+  sameFlakyRules,
+} from './qa-metrics-evolution';
+import { ProgressRef, QaMetricsRepository, QaScope, ResultBucket } from './qa-metrics.repository';
 
 /**
- * QA metrics dashboard (S7-F7). Nothing is stored: execution comes from the
- * analytics formulas, plan and cycle progress from their own services, flaky
- * counts from the S7-F6 service, and the rest from aggregate SQL. Each KPI is
- * documented in docs/stage-7-roadmap.md § S7-F7.
+ * QA metrics dashboard (S7-F7). Execution comes from the analytics formulas,
+ * plan and cycle progress from their own services, flaky counts from the
+ * S7-F6 service, and the rest from aggregate SQL. Each KPI is documented in
+ * docs/stage-7-roadmap.md § S7-F7.
+ *
+ * With projections on (S8-F6), the two parts that read every result of the
+ * project, the flaky evolution and the plan/cycle progress, come from the
+ * `qa_metrics` projection (S8-F1 table, dirty marks and worker); anything it
+ * cannot answer is computed live.
  */
 @Injectable()
-export class QaMetricsService {
+export class QaMetricsService implements OnModuleInit {
   constructor(
     private readonly metrics: QaMetricsRepository,
     private readonly projects: ProjectsRepository,
@@ -53,7 +56,15 @@ export class QaMetricsService {
     private readonly cycles: TestCyclesService,
     private readonly flaky: FlakyService,
     private readonly quality: QualitySettingsService,
+    private readonly projections: ProjectionsService,
   ) {}
+
+  onModuleInit(): void {
+    this.projections.register('qa_metrics', async (projectId) => ({
+      value: await this.projection(projectId),
+      validUntil: null,
+    }));
+  }
 
   async get(projectId: string, query: QaMetricsQuery): Promise<QaMetricsView> {
     const project = await this.projects.findById(projectId);
@@ -72,9 +83,12 @@ export class QaMetricsService {
       scope.environment !== null;
 
     // Two independent transactions in parallel (S8-F6): the result aggregates
-    // and evolution, and the plan/cycle progress. Each side stays sequential,
-    // so a request holds at most two pooled connections.
-    const [data, { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress }] =
+    // (and the live evolution with projections off), and the plan/cycle
+    // progress with the projected evolution. Each side stays sequential, so a
+    // request holds at most two pooled connections.
+    const rules = quality.config.flaky;
+    const live = !this.projections.enabled;
+    const [data, { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress, projected }] =
       await Promise.all([
         this.metrics.read(async (tx) => ({
           runs: await this.metrics.runCount(tx, scope),
@@ -84,10 +98,18 @@ export class QaMetricsService {
           raised: await this.metrics.defectsRaised(tx, scope),
           sessions: await this.metrics.sessionGroups(tx, scope),
           findings: await this.metrics.findingGroups(tx, scope),
-          evolution: await this.metrics.evolutionSamples(tx, scope, quality.config.flaky.window),
+          evolution: live ? await this.metrics.evolutionSamples(tx, scope, rules.window) : null,
         })),
-        this.progress(project.id, scope),
+        this.progress(project.id, scope, rules),
       ]);
+    const flakyEvolution =
+      projected ??
+      evolution(
+        period,
+        data.evolution ??
+          (await this.metrics.read((tx) => this.metrics.evolutionSamples(tx, scope, rules.window))),
+        rules,
+      );
     const plans = planRefs.flatMap((ref) => {
       const progress = planProgress.get(ref.id);
       return progress === undefined ? [] : [progressRow(ref, progress)];
@@ -153,7 +175,7 @@ export class QaMetricsService {
       },
       flaky: {
         counts: flakyCounts,
-        evolution: evolution(period, data.evolution, quality.config.flaky),
+        evolution: flakyEvolution,
       },
       exploratory: {
         sessions,
@@ -169,15 +191,47 @@ export class QaMetricsService {
 
   /**
    * Plan and cycle progress, batched (S8-F6): one transaction per list
-   * instead of one full progress (case list, reviews, defects) per item.
+   * instead of one full progress (case list, reviews, defects) per item. With
+   * projections on, the stored summaries and evolution answer; a plan or cycle
+   * the projection lacks is computed live, and so is the evolution when the
+   * projection was built with other flaky rules (`projected` is then null).
    */
-  private async progress(projectId: string, scope: QaScope) {
+  private async progress(projectId: string, scope: QaScope, rules: FlakyRules) {
     const planRefs = await this.metrics.plans(scope, QA_METRICS_LIST_LIMIT);
     const cycleRefs = await this.metrics.cycles(scope, QA_METRICS_LIST_LIMIT);
     const flakyCounts = await this.flaky.statusCounts(projectId);
-    const planProgress = await this.plans.progressSummaries(planRefs.map((ref) => ref.id));
-    const cycleProgress = await this.cycles.progressSummaries(cycleRefs.map((ref) => ref.id));
-    return { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress };
+    const stored = this.projections.enabled
+      ? (await this.projections.read<QaMetricsProjection>(projectId, 'qa_metrics', 'project')).value
+      : null;
+    const planProgress = await completed(planRefs, stored?.plans, (ids) =>
+      this.plans.progressSummaries(ids),
+    );
+    const cycleProgress = await completed(cycleRefs, stored?.cycles, (ids) =>
+      this.cycles.progressSummaries(ids),
+    );
+    const projected =
+      stored !== null && sameFlakyRules(stored.rules, rules)
+        ? replayEvolution(scope.period, stored.flaky)
+        : null;
+    return { planRefs, cycleRefs, flakyCounts, planProgress, cycleProgress, projected };
+  }
+
+  /**
+   * Projection builder: the whole-project inputs of the evolution and of the
+   * progress of every unarchived plan and cycle, for any period or filter. The
+   * project is already authorized (request) or system-owned (worker).
+   */
+  private async projection(projectId: string): Promise<QaMetricsProjection> {
+    const rules = (await this.quality.inForce(projectId)).config.flaky;
+    const samples = await this.metrics.read((tx) => this.metrics.flakySamples(tx, projectId));
+    const plans = await this.plans.projectProgressSummaries(projectId);
+    const cycles = await this.cycles.projectProgressSummaries(projectId);
+    return {
+      rules,
+      flaky: flakyTransitions(samples, rules),
+      plans: Object.fromEntries(plans),
+      cycles: Object.fromEntries(cycles),
+    };
   }
 
   /** Every filter must name a resource of this project; anything else is a 404. */
@@ -235,8 +289,30 @@ function progressRow(
   };
 }
 
-function bucketEnd(start: Date, period: ResolvedPeriod): Date {
-  return new Date(Math.min(nextBucket(start, period.bucket).getTime(), period.to.getTime()));
+/** Stored payload of the `qa_metrics` projection of a project. */
+export interface QaMetricsProjection {
+  rules: FlakyRules;
+  flaky: FlakyTransitions;
+  plans: Record<string, PlanProgressSummary>;
+  cycles: Record<string, CycleProgressSummary>;
+}
+
+/** Stored summaries of `refs`, completed live for those the projection lacks. */
+async function completed<T>(
+  refs: readonly ProgressRef[],
+  stored: Readonly<Record<string, T>> | undefined,
+  live: (ids: string[]) => Promise<Map<string, T>>,
+): Promise<Map<string, T>> {
+  const found = new Map<string, T>();
+  const missing: string[] = [];
+  for (const ref of refs) {
+    if (stored !== undefined && Object.hasOwn(stored, ref.id)) found.set(ref.id, stored[ref.id]!);
+    else missing.push(ref.id);
+  }
+  if (missing.length > 0) {
+    for (const [id, summary] of await live(missing)) found.set(id, summary);
+  }
+  return found;
 }
 
 function trend(period: ResolvedPeriod, rows: readonly ResultBucket[]): QaMetricsTrendPoint[] {
@@ -253,53 +329,6 @@ function trend(period: ResolvedPeriod, rows: readonly ResultBucket[]): QaMetrics
       failed,
       blocked,
       passRate: percentage(passed, passed + failed + blocked),
-    };
-  });
-}
-
-/** Detected status of every case at the end of each bucket (no manual marks). */
-function evolution(
-  period: ResolvedPeriod,
-  samples: readonly EvolutionSample[],
-  rules: FlakyRules,
-): QaMetricsFlakyPoint[] {
-  // Samples arrive in executedAt order, so each case's list is sorted and the
-  // samples before a bucket end are a prefix of it (S8-F6: no per-bucket filter).
-  const byCase = new Map<string, EvolutionSample[]>();
-  for (const sample of samples) {
-    const list = byCase.get(sample.testCaseId);
-    if (list === undefined) byCase.set(sample.testCaseId, [sample]);
-    else list.push(sample);
-  }
-  // A case without new samples in a bucket keeps the status it had.
-  const cases = [...byCase.values()];
-  const prefix = cases.map(() => 0);
-  const status: Array<FlakyStatus | null> = cases.map(() => null);
-  return bucketStarts(period).map((start) => {
-    const end = bucketEnd(start, period);
-    const endMs = end.getTime();
-    const counts: Record<FlakyStatus, number> = zero(FLAKY_STATUSES);
-    cases.forEach((caseSamples, index) => {
-      const previous = prefix[index]!;
-      let length = previous;
-      while (length < caseSamples.length && caseSamples[length]!.executedAt.getTime() < endMs) {
-        length += 1;
-      }
-      prefix[index] = length;
-      if (length > previous) {
-        // analyzeFlakiness only reads the newest `window` samples.
-        const from = Math.max(0, length - rules.window);
-        status[index] = analyzeFlakiness(caseSamples.slice(from, length), rules).status;
-      }
-      const current = status[index];
-      if (current !== null && current !== undefined) counts[current] += 1;
-    });
-    return {
-      bucketStart: start.toISOString(),
-      bucketEnd: end.toISOString(),
-      flaky: counts.flaky,
-      suspect: counts.suspect,
-      failing: counts.failing,
     };
   });
 }

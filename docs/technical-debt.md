@@ -1802,18 +1802,27 @@ S8-F6 (migration `20270718100000_operational_metrics`, ADR 0031) measured the
 platform on a deterministic dataset and made the workers observable. Results
 and method: [`performance.md`](performance.md).
 
-- **QA metrics misses its budget:** p95 ~0.75 s for a 500 ms target on the
-  `PERF` project (~50 000 results). The remaining cost is the flaky evolution,
-  which reads every in-window result on each request, plus the plan/cycle
-  progress. The fix is a projection of the evolution (scope: project ×
-  environment × bucket), invalidated by result writes like the S8-F1 ones;
-  more SQL tuning will not get there.
+- **QA metrics met its budget with the `qa_metrics` projection** (migration
+  `20270725100000_qa_metrics_projection`): p95 42 ms in the full benchmark,
+  744 ms before (see `performance.md`). What it leaves:
+  - **Rebuild cost after writes:** one rebuild reads every result of the
+    project and every run case of its plans and cycles (~0.9 s on `PERF`). The
+    worker usually pays it; a QA metrics read that arrives before the worker
+    rebuilds a stale projection pays it once, as S8-F1 projections do. A
+    project receiving results continuously rebuilds once per worker pass.
+  - **Whole-history payload:** the stored transitions cover the whole history
+    of the project (~113 KiB on `PERF`, growing with status changes and with
+    plans/cycles). Fine at this size; very old projects may want a horizon.
+  - **Live safety net:** flaky rules that differ from the stored ones, or a
+    plan/cycle missing from the payload (only possible in a race between a
+    write and a rebuild), are computed live for that request.
 - **Release readiness is close to its budget** (p95 0.44–0.71 s between
   runs, budget 500 ms) and returns ~700 KiB on the benchmark release: every
   case of every required plan/cycle is in the payload. Pagination of the
   case lists or a summary-only variant would cut both.
-- **Planner hints in one query:** `force_custom_plan` and
-  `enable_nestloop = off` (`SET LOCAL`) in the QA metrics evolution. They
+- **Planner hints in two queries:** `force_custom_plan` and
+  `enable_nestloop = off` (`SET LOCAL`) in the live QA metrics evolution,
+  `enable_nestloop = off` in the projection builder's sample query. They
   compensate for RLS hiding the selectivity; re-check them on every
   PostgreSQL upgrade.
 - **Query counts are per process:** `db_queries_total` also counts the

@@ -335,11 +335,27 @@ export class TestCyclesService {
 
   /** Counts of several cycles of one project in one snapshot (S8-F6); see the plan variant. */
   async progressSummaries(ids: readonly string[]): Promise<Map<string, CycleProgressSummary>> {
+    return this.summaries(ids, true);
+  }
+
+  /**
+   * {@link progressSummaries} of every unarchived cycle of a project the caller
+   * already authorized: the QA metrics projection stores them (S8-F6).
+   */
+  async projectProgressSummaries(projectId: string): Promise<Map<string, CycleProgressSummary>> {
+    return this.summaries(await this.cycles.unarchivedIdsOf(projectId), false);
+  }
+
+  private async summaries(
+    ids: readonly string[],
+    authorize: boolean,
+  ): Promise<Map<string, CycleProgressSummary>> {
     if (ids.length === 0) return new Map();
     return this.prisma.runInTransaction(
       async (tx) => {
         const cycles = await this.cycles.findManyByIds(ids, tx);
-        for (const projectId of new Set(cycles.map((cycle) => cycle.projectId))) {
+        const projects = authorize ? new Set(cycles.map((cycle) => cycle.projectId)) : [];
+        for (const projectId of projects) {
           await this.access.assertRouteAccess(projectId, CYCLE);
         }
         const runIds = await this.cycles.runIdsOf(ids, tx);

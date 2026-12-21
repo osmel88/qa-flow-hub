@@ -1,10 +1,11 @@
 /**
  * Incremental projections (S8-F1). A projection is a stored coverage gap,
- * risk or flaky result of one project scope. It never changes a result: it is
+ * risk, flaky or QA metrics (flaky evolution and plan/cycle progress, S8-F6)
+ * result of one project scope. It never changes a result: it is
  * the output of the same live computation, served only while no write and no
  * time window could have changed it.
  */
-export const PROJECTION_KINDS = ['coverage_gaps', 'risk', 'flaky'] as const;
+export const PROJECTION_KINDS = ['coverage_gaps', 'risk', 'flaky', 'qa_metrics'] as const;
 export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
 
 /** `projection` = served from the stored row; `live` = computed by this request. */

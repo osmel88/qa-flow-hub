@@ -316,6 +316,15 @@ export class TestPlansRepository extends TenantAwareRepository {
     return byPlan;
   }
 
+  /** Ids of the project's unarchived plans. */
+  async unarchivedIdsOf(projectId: string): Promise<string[]> {
+    const rows = await this.prisma.testPlan.findMany({
+      where: this.scope({ projectId, archivedAt: null }),
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   findManyByIds(ids: readonly string[], tx: PrismaTransaction) {
     return tx.testPlan.findMany({
       where: this.scope({ id: { in: [...ids] } }),

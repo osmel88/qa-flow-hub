@@ -122,7 +122,42 @@ They are hints, documented next to the query, not global configuration. And
 the rows leave PostgreSQL as one `json_agg` document, because decoding 50 000
 rows through the driver cost more than running the query.
 
-### 4.5 What did not need fixing
+### 4.5 When tuning is not enough: project it
+
+After 4.4 QA metrics still took ~0.6–0.7 s at p95. The profile of one request
+had two halves running in parallel, both ~300–450 ms: the evolution (read
+~50 000 results, then classify each case at every bucket end in JS) and the
+cycle progress (read every run case of 20 cycles). No hint makes "read
+everything on every request" cheap; the answer is to stop doing it per request.
+
+The S8-F1 machinery already had everything a new projection needs: a table,
+dirty marks written by triggers on every input table, a worker with leases,
+freshness checks and a live fallback. The design questions were only:
+
+1. **What is the scope key?** A payload per (period, bucket, filters) would
+   rarely be reused. Instead the payload is filter-independent and the
+   request does the cheap part:
+   - for the evolution, store each case's _status transitions_ (instant, old
+     status, new status). The count at any bucket end is the sum of the
+     transitions before it, so one replay serves every period and bucket;
+   - for plan/cycle progress, store the summary of every unarchived plan and
+     cycle; the request keeps selecting which ones it shows (period, plan,
+     cycle, release, environment filters) and picks them from the payload.
+2. **How do we avoid a second implementation of the rules?** The builder calls
+   the same `analyzeFlakiness()` on the same newest `window` samples the live
+   path uses, after each distinct `executedAt` (results of the same instant
+   enter together, as they do at a bucket end). The live function stays and
+   the unit test replays generated histories against it.
+3. **What makes it stale?** Results, runs, run cases, test cases, plans,
+   cycles and quality settings already had dirty triggers. The stored payload
+   also records the flaky rules it used: if they differ from the rules in
+   force, the request computes the evolution live.
+
+Result: p95 744 ms → 42 ms in the full benchmark, ~1 s of rebuild work moved to
+the worker. Read `qa-metrics-evolution.ts` side by side with the live
+`evolution()` in the same file.
+
+### 4.6 What did not need fixing
 
 Lists (test cases, runs, run cases, requirements, defects, notifications…)
 were already paginated with a maximum page size of 100 and stable ordering;
@@ -180,7 +215,9 @@ backup is a hope.
 1. Run `perf:seed`, start the API against it, run `perf:bench` with
    `BENCH_ONLY=QA` and read the evolution query with `EXPLAIN (ANALYZE,
 BUFFERS)` as `qaflow_app`, with and without the two `SET LOCAL` lines.
-2. Design the projection that would bring QA metrics under 500 ms (debt 81):
-   what is its scope key, and which writes must mark it dirty?
+2. Change one result's `executedAt` in `psql` on the benchmark database and
+   watch the `qa_metrics` projection go stale and the worker rebuild it
+   (`GET /projects/:id/projections/status`). Why does the payload not depend
+   on the requested period?
 3. Stop the API, update a requirement in ten projects with `psql`, start the
    API and watch `worker_backlog_items{queue="projection_dirty_marks"}` drain.

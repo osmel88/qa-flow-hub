@@ -72,27 +72,27 @@ Concurrency 4, 40 timed requests per endpoint after 3 warm-up requests.
 "Before" is the first measurement of S8-F6 (30 requests, same concurrency),
 before any optimization.
 
-| Endpoint                                |                            Dataset | Before p95 |    p50 |    p95 |     p99 | Target | Result   |
-| --------------------------------------- | ---------------------------------: | ---------: | -----: | -----: | ------: | -----: | -------- |
-| QA metrics                              |            `PERF`, ~50 000 results |   HTTP 500 | 593 ms | 744 ms | 1038 ms | 500 ms | **FAIL** |
-| Coverage gaps                           |                   `PERF`, 482 gaps |      97 ms |  11 ms |  13 ms |   18 ms | 500 ms | PASS     |
-| Coverage gap trend                      |                    `PERF`, 30 days |      92 ms |  14 ms |  20 ms |   26 ms | 500 ms | PASS     |
-| Quality trend                           |                    `PERF`, 30 days |      41 ms |  10 ms |  17 ms |   21 ms | 500 ms | PASS     |
-| Risk ranking                            |                `PERF`, 6 500 items |    1119 ms |  12 ms |  14 ms |   20 ms | 500 ms | PASS     |
-| Risk summary                            |                             `PERF` |    1180 ms |   9 ms |  14 ms |   15 ms | 500 ms | PASS     |
-| Flaky tests                             |                `PERF`, 5 000 cases |     158 ms |   9 ms |  12 ms |   23 ms | 500 ms | PASS     |
-| Release readiness                       | `PERF` release, 10 plans/20 cycles |    1759 ms | 331 ms | 439 ms |  461 ms | 500 ms | PASS     |
-| Project dashboard                       |                             `PERF` |     180 ms |  29 ms |  46 ms |   58 ms | 500 ms | PASS     |
-| Test cases list                         |                `PERF`, 5 000 cases |      20 ms |  16 ms |  23 ms |   28 ms | 500 ms | PASS     |
-| Test case detail                        |                           one case |       8 ms |   7 ms |  13 ms |   17 ms | 500 ms | PASS     |
-| Test runs list                          |                    `PERF`, 25 runs |      31 ms |  28 ms |  37 ms |   39 ms | 500 ms | PASS     |
-| Test run detail                         |                            one run |      13 ms |   6 ms |   9 ms |   14 ms | 500 ms | PASS     |
-| Test run cases                          |               run with 2 000 cases |      12 ms |  10 ms |  17 ms |   21 ms | 500 ms | PASS     |
-| Notifications                           |                       owner ledger |      65 ms |  63 ms |  74 ms |   82 ms | 500 ms | PASS     |
-| Organization analytics (owner)          |                        51 projects |      61 ms |  50 ms |  73 ms |   80 ms | 800 ms | PASS     |
-| Organization analytics (partial access) |         tester, subset of projects |      66 ms |  42 ms |  56 ms |   66 ms | 800 ms | PASS     |
-| Organization analytics CSV              |                        51 projects |      62 ms |  53 ms |  73 ms |   81 ms | 800 ms | PASS     |
-| Organization dashboard (legacy)         |                        51 projects |    2763 ms | 169 ms | 292 ms |  450 ms | 800 ms | PASS     |
+| Endpoint                                |                            Dataset | Before p95 |    p50 |    p95 |    p99 | Target | Result |
+| --------------------------------------- | ---------------------------------: | ---------: | -----: | -----: | -----: | -----: | ------ |
+| QA metrics (`qa_metrics` projection)    |            `PERF`, ~50 000 results |   HTTP 500 |  26 ms |  42 ms |  71 ms | 500 ms | PASS   |
+| Coverage gaps                           |                   `PERF`, 482 gaps |      97 ms |  11 ms |  13 ms |  18 ms | 500 ms | PASS   |
+| Coverage gap trend                      |                    `PERF`, 30 days |      92 ms |  14 ms |  20 ms |  26 ms | 500 ms | PASS   |
+| Quality trend                           |                    `PERF`, 30 days |      41 ms |  10 ms |  17 ms |  21 ms | 500 ms | PASS   |
+| Risk ranking                            |                `PERF`, 6 500 items |    1119 ms |  12 ms |  14 ms |  20 ms | 500 ms | PASS   |
+| Risk summary                            |                             `PERF` |    1180 ms |   9 ms |  14 ms |  15 ms | 500 ms | PASS   |
+| Flaky tests                             |                `PERF`, 5 000 cases |     158 ms |   9 ms |  12 ms |  23 ms | 500 ms | PASS   |
+| Release readiness                       | `PERF` release, 10 plans/20 cycles |    1759 ms | 331 ms | 439 ms | 461 ms | 500 ms | PASS   |
+| Project dashboard                       |                             `PERF` |     180 ms |  29 ms |  46 ms |  58 ms | 500 ms | PASS   |
+| Test cases list                         |                `PERF`, 5 000 cases |      20 ms |  16 ms |  23 ms |  28 ms | 500 ms | PASS   |
+| Test case detail                        |                           one case |       8 ms |   7 ms |  13 ms |  17 ms | 500 ms | PASS   |
+| Test runs list                          |                    `PERF`, 25 runs |      31 ms |  28 ms |  37 ms |  39 ms | 500 ms | PASS   |
+| Test run detail                         |                            one run |      13 ms |   6 ms |   9 ms |  14 ms | 500 ms | PASS   |
+| Test run cases                          |               run with 2 000 cases |      12 ms |  10 ms |  17 ms |  21 ms | 500 ms | PASS   |
+| Notifications                           |                       owner ledger |      65 ms |  63 ms |  74 ms |  82 ms | 500 ms | PASS   |
+| Organization analytics (owner)          |                        51 projects |      61 ms |  50 ms |  73 ms |  80 ms | 800 ms | PASS   |
+| Organization analytics (partial access) |         tester, subset of projects |      66 ms |  42 ms |  56 ms |  66 ms | 800 ms | PASS   |
+| Organization analytics CSV              |                        51 projects |      62 ms |  53 ms |  73 ms |  81 ms | 800 ms | PASS   |
+| Organization dashboard (legacy)         |                        51 projects |    2763 ms | 169 ms | 292 ms | 450 ms | 800 ms | PASS   |
 
 Variance between runs is real on this machine. Two further runs of the two
 heaviest endpoints (60 timed requests each):
@@ -105,17 +105,57 @@ heaviest endpoints (60 timed requests each):
 | Release readiness |           4 | 297 ms | 366 ms | 423 ms |
 
 A full run at concurrency 1 gave readiness p95 711 ms once, so readiness sits
-close to its budget; QA metrics is above it in every run (debt 81).
+close to its budget. The QA metrics rows above are from before its projection;
+the next section has the before/after.
+
+### QA metrics: from live evolution to the `qa_metrics` projection
+
+The first S8-F6 measurement left QA metrics at p95 744 ms (628–665 ms in
+repeat runs). Profiling one request at concurrency 1 split the time into two
+parallel branches of similar size:
+
+| Phase (one request, `PERF`)                                    | Time        |
+| -------------------------------------------------------------- | ----------- |
+| Evolution SQL (every in-window result + flaky window before)   | ~300–450 ms |
+| Evolution in JS (group by case, `analyzeFlakiness` per bucket) | ~70–180 ms  |
+| Cycle progress (all run cases of 20 cycles)                    | ~270–440 ms |
+| Plan progress, plan/cycle refs, flaky counts                   | < 100 ms    |
+
+Projecting only the evolution would have left the cycle branch near the
+budget, so the projection stores both (ADR 0031, addendum): per-case flaky
+status transitions and the progress summary of every unarchived plan and
+cycle. A request replays the transitions over its buckets and picks the
+summaries of its (filtered) plans and cycles.
+
+Same dataset, same benchmark, before → after:
+
+| Run                                     | Before p50 / p95 / p99 | After p50 / p95 / p99 | Queries (before → after) |
+| --------------------------------------- | ---------------------- | --------------------- | ------------------------ |
+| Full benchmark, concurrency 4, 40 req.  | 593 / 744 / 1038 ms    | 26 / 42 / 71 ms       | 58 → 37                  |
+| QA metrics only, concurrency 4, 40 req. | —                      | 21 / 25 / 27 ms       | 37                       |
+| QA metrics only, concurrency 1, 60 req. | 503 / 665 / 730 ms     | 25 / 41 / 64 ms       |                          |
+| QA metrics only, concurrency 4, 60 req. | 444 / 628 / 790 ms     | 25 / 31 / 37 ms       |                          |
+
+Every other endpoint of the full run stayed within its budget (readiness p95
+443 ms, legacy organization dashboard p95 326 ms). Building the projection of
+`PERF` takes ~0.9 s and stores ~113 KiB; the worker pays it after a write, or
+the first request if it reads a stale projection before the worker does.
+
+Parity on the benchmark data: a second API process with
+`PROJECTIONS_ENABLED=false` answered 48 QA metrics requests (`PERF` and three
+small projects; 7/30/90/365-day and past windows, day/week/month buckets,
+plan, cycle, release and environment filters) byte-for-byte like the
+projected process, timestamps aside.
 
 ## What changed, endpoint by endpoint
 
-| Endpoint                                           | Finding                                                                                                        | Change                                                                                                                                                                                                                                                            |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| QA metrics                                         | 500: each plan/cycle progress opened its own transaction in parallel and exhausted the pool. Sequential: 19 s. | Batched progress (one scope query, one aggregate run-case query per list), aggregates and progress in two transactions; evolution query with `force_custom_plan`, `enable_nestloop = off`, rows as one `json_agg`, limited to the flaky window before the period. |
-| Release readiness                                  | Same per-plan/per-cycle progress queries.                                                                      | Reuses the batched progress summaries.                                                                                                                                                                                                                            |
-| Risk ranking / summary, coverage gaps, flaky       | Fresh projections, but the JSON payload was parsed and validated on every request.                             | In-process LRU of decoded payloads (`PROJECTIONS_CACHE_MB`), served only after the freshness check; payloads frozen.                                                                                                                                              |
-| Organization dashboard (legacy), project dashboard | "First link per requirement" as a correlated subquery evaluated twice per requirement (1.7 s alone).           | One join + `GROUP BY`; "covered" as an uncorrelated `(id, projectId) IN (…)`.                                                                                                                                                                                     |
-| Flaky tests                                        | 500 once the cache froze payloads: the list sorted the cached array.                                           | Copy before sorting; the parity suite now reads each endpoint a third time, from the cache.                                                                                                                                                                       |
+| Endpoint                                           | Finding                                                                                                                                                                                                    | Change                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| QA metrics                                         | 500: each plan/cycle progress opened its own transaction in parallel and exhausted the pool. Sequential: 19 s. Then 0.7 s: the evolution and cycle progress re-read every result and run case per request. | Batched progress (one scope query, one aggregate run-case query per list), aggregates and progress in two transactions; evolution query with `force_custom_plan`, `enable_nestloop = off`, rows as one `json_agg`, limited to the flaky window before the period. Then the `qa_metrics` projection: stored flaky transitions and plan/cycle progress summaries, live fallback. |
+| Release readiness                                  | Same per-plan/per-cycle progress queries.                                                                                                                                                                  | Reuses the batched progress summaries.                                                                                                                                                                                                                                                                                                                                         |
+| Risk ranking / summary, coverage gaps, flaky       | Fresh projections, but the JSON payload was parsed and validated on every request.                                                                                                                         | In-process LRU of decoded payloads (`PROJECTIONS_CACHE_MB`), served only after the freshness check; payloads frozen.                                                                                                                                                                                                                                                           |
+| Organization dashboard (legacy), project dashboard | "First link per requirement" as a correlated subquery evaluated twice per requirement (1.7 s alone).                                                                                                       | One join + `GROUP BY`; "covered" as an uncorrelated `(id, projectId) IN (…)`.                                                                                                                                                                                                                                                                                                  |
+| Flaky tests                                        | 500 once the cache froze payloads: the list sorted the cached array.                                                                                                                                       | Copy before sorting; the parity suite now reads each endpoint a third time, from the cache.                                                                                                                                                                                                                                                                                    |
 
 No index was added: every slow plan was a query-shape problem, and the
 existing indexes on `(organizationId, projectId, …)`, `traceability_links`

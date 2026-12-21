@@ -93,6 +93,13 @@ export class WorkItemsController {
     return this.items.get(id);
   }
 
+  @RequirePermission('work_items.read')
+  @Get(':id/history')
+  @ApiOperation({ summary: 'Who changed the work item and when, newest first' })
+  history(@Param('id') id: string) {
+    return this.items.history(id);
+  }
+
   @RequirePermission('work_items.write')
   @Patch(':id')
   @ApiOperation({ summary: 'Edit a work item (send `version` to avoid overwriting others)' })

@@ -40,6 +40,16 @@ export class WorkItemsRepository extends TenantAwareRepository {
     super(prisma, tenant);
   }
 
+  /** Audit entries of one work item, newest first. */
+  history(workItemId: string, take: number) {
+    return this.prisma.auditLog.findMany({
+      where: this.scope({ entityType: 'WorkItem', entityId: workItemId }),
+      include: { user: { select: { id: true, fullName: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
+    });
+  }
+
   findById(id: string, tx?: PrismaTransaction): Promise<WorkItem | null> {
     return (tx ?? this.prisma).workItem.findFirst({ where: this.active({ id }) });
   }

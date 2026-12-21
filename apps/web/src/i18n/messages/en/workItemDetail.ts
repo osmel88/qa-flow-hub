@@ -48,4 +48,9 @@ export const workItemDetail = {
   'workItemDetail.linkDevelopmentArtifact': 'Link development artifact',
   'workItemDetail.chooseAnArtifact': 'Choose an artifact…',
   'workItemDetail.linkArtifact': 'Link artifact',
+  'workItemDetail.notExecutedYet': 'Not executed yet',
+  'workItemDetail.history': 'History',
+  'workItemDetail.noHistoryYet': 'No changes recorded yet.',
+  'workItemDetail.system': 'System',
+  'workItemDetail.statusChanged': 'changed the status',
 } as const;

@@ -28,6 +28,10 @@ import {
   buildPaginationMeta,
   canBeParentOf,
   isClosedWorkItemStatus,
+  WORK_ITEM_HISTORY_LIMIT,
+  WORK_ITEM_STATUSES,
+  WorkItemHistoryEntryView,
+  WorkItemStatus,
 } from '@qa-flow-hub/shared';
 import { PrismaService, PrismaTransaction } from '../../database/prisma.service';
 import { TenantContextService } from '../../database/tenant-context.service';
@@ -756,6 +760,19 @@ export class WorkItemsService {
     }
   }
 
+  async history(id: string): Promise<WorkItemHistoryEntryView[]> {
+    const item = await this.require(id);
+    const rows = await this.items.history(item.id, WORK_ITEM_HISTORY_LIMIT);
+    return rows.map((row) => ({
+      id: row.id,
+      action: row.action,
+      summary: row.summary,
+      statusChange: statusChangeOf(row.changes),
+      actor: row.user === null ? null : { id: row.user.id, fullName: row.user.fullName },
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
   private async require(id: string): Promise<WorkItem> {
     const item = await this.items.findById(id);
     if (item === null) {
@@ -764,6 +781,20 @@ export class WorkItemsService {
     await this.access.assertRouteAccess(item.projectId, 'Work item');
     return item;
   }
+}
+
+function statusChangeOf(changes: Prisma.JsonValue): WorkItemHistoryEntryView['statusChange'] {
+  if (changes === null || typeof changes !== 'object' || Array.isArray(changes)) {
+    return null;
+  }
+  const status = changes['status'];
+  if (status === null || typeof status !== 'object' || Array.isArray(status)) {
+    return null;
+  }
+  const isStatus = (value: unknown): value is WorkItemStatus =>
+    typeof value === 'string' && (WORK_ITEM_STATUSES as readonly string[]).includes(value);
+  const { from, to } = status;
+  return isStatus(from) && isStatus(to) ? { from, to } : null;
 }
 
 function blankToNull(value: string | null | undefined): string | null {

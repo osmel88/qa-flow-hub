@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { DefectSeverity, DefectStatus } from '../defects/defect.contracts.js';
+import type { TestResultStatus } from '../test-runs/test-run.contracts.js';
 import type { WorkItemStatus, WorkItemType } from '../work-items/work-item.contracts.js';
 import type {
   ImplementationState,
@@ -98,6 +100,25 @@ export interface LinkedTestCaseView {
   title: string;
   priority: string;
   linkedAt: string;
+  /**
+   * Newest executed result of the case in a live run, so the work item shows
+   * whether QA failed or the retest passed. `null` when never executed or when
+   * the caller cannot read test runs.
+   */
+  lastResult: {
+    status: TestResultStatus;
+    executedAt: string;
+    testRunId: string;
+    testRunName: string;
+  } | null;
+  /** Defects raised against the case that are still outstanding (needs `defects.read`). */
+  openDefects: Array<{
+    id: string;
+    key: string;
+    title: string;
+    status: DefectStatus;
+    severity: DefectSeverity;
+  }>;
 }
 
 export interface WorkItemTestCaseLinkResult {

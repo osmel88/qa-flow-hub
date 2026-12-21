@@ -188,14 +188,65 @@ export class RequirementLinksService {
       throw new NotFoundError('Work item');
     }
     await this.access.assertRouteAccess(workItem.projectId, 'Work item');
-    return (await this.links.testCasesOf(workItem.id)).map((row) => ({
-      linkId: row.id,
-      testCaseId: row.testCase.id,
-      key: row.testCase.key,
-      title: row.testCase.title,
-      priority: row.testCase.priority,
-      linkedAt: row.createdAt.toISOString(),
-    }));
+    const rows = await this.links.testCasesOf(workItem.id);
+    const caseIds = rows.map((row) => row.testCase.id);
+    const [readRuns, readDefects] = await Promise.all([
+      this.access.hasPermission(workItem.projectId, 'testruns.read'),
+      this.access.hasPermission(workItem.projectId, 'defects.read'),
+    ]);
+    const [runCases, defects] = await Promise.all([
+      readRuns && caseIds.length > 0
+        ? this.links.latestResultsOf(workItem.projectId, caseIds)
+        : Promise.resolve([]),
+      readDefects && caseIds.length > 0
+        ? this.links.openDefectsOf(workItem.projectId, caseIds)
+        : Promise.resolve([]),
+    ]);
+    const latest = new Map<string, LinkedTestCaseView['lastResult'] & { resultId: string }>();
+    for (const runCase of runCases) {
+      const result = runCase.results[0];
+      if (result === undefined) {
+        continue;
+      }
+      const current = latest.get(runCase.testCaseId);
+      const newer =
+        current === undefined ||
+        result.executedAt.getTime() > Date.parse(current.executedAt) ||
+        (result.executedAt.getTime() === Date.parse(current.executedAt) &&
+          result.id > current.resultId);
+      if (newer) {
+        latest.set(runCase.testCaseId, {
+          resultId: result.id,
+          status: result.status,
+          executedAt: result.executedAt.toISOString(),
+          testRunId: runCase.testRun.id,
+          testRunName: runCase.testRun.name,
+        });
+      }
+    }
+    return rows.map((row) => {
+      const last = latest.get(row.testCase.id);
+      return {
+        linkId: row.id,
+        testCaseId: row.testCase.id,
+        key: row.testCase.key,
+        title: row.testCase.title,
+        priority: row.testCase.priority,
+        linkedAt: row.createdAt.toISOString(),
+        lastResult:
+          last === undefined
+            ? null
+            : {
+                status: last.status,
+                executedAt: last.executedAt,
+                testRunId: last.testRunId,
+                testRunName: last.testRunName,
+              },
+        openDefects: defects
+          .filter((defect) => defect.testCaseId === row.testCase.id)
+          .map(({ id, key, title, status, severity }) => ({ id, key, title, status, severity })),
+      };
+    });
   }
 
   async forRequirement(requirementId: string): Promise<RequirementWorkItemsView> {

@@ -22,7 +22,8 @@ import {
 } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
-import { humanize } from '../components/status';
+import { humanize, toneFor } from '../components/status';
+import { formatDateTime } from '../i18n/format';
 import { useProjectPermissions } from '../components/use-project-permissions';
 import { CodeReviewRow } from './CodeReviewsPage';
 import { ArtifactSummary } from './DevelopmentPage';
@@ -367,6 +368,7 @@ function WorkItemEditor({
         )}
       </section>
       <RiskPanel type="work_item" id={item.id} projectId={item.projectId} />
+      <HistorySection item={item} />
     </>
   );
 }
@@ -534,6 +536,27 @@ function TestCasesSection({
               <Link to={`/test-cases/${row.testCaseId}`}>
                 <Badge tone="info">{row.key}</Badge> {row.title}
               </Link>{' '}
+              {row.lastResult === null ? (
+                <span className="muted">{t('workItemDetail.notExecutedYet')}</span>
+              ) : (
+                <span>
+                  <Badge tone={toneFor(row.lastResult.status)}>
+                    {humanize(row.lastResult.status)}
+                  </Badge>{' '}
+                  <Link to={`/test-runs/${row.lastResult.testRunId}`}>
+                    {row.lastResult.testRunName}
+                  </Link>{' '}
+                  <span className="muted">{formatDateTime(row.lastResult.executedAt)}</span>
+                </span>
+              )}{' '}
+              {row.openDefects.map((defect) => (
+                <span key={defect.id}>
+                  <Badge tone={toneFor(defect.severity)}>{defect.key}</Badge>{' '}
+                  <span className="muted">
+                    {defect.title} · {humanize(defect.status)}
+                  </span>{' '}
+                </span>
+              ))}
               {editable && (
                 <Button
                   size="sm"
@@ -769,6 +792,49 @@ function DevelopmentSection({
           {error}
         </p>
       )}
+    </section>
+  );
+}
+
+/** Who changed the work item and when, from the audit trail. */
+function HistorySection({ item }: { item: WorkItemDetailView }): React.JSX.Element {
+  const history = useQuery({
+    queryKey: ['work-items', 'history', item.id, item.version],
+    queryFn: () => workItemsApi.history(item.id),
+  });
+
+  return (
+    <section className="card" aria-labelledby="work-item-history">
+      <h2 id="work-item-history">{t('workItemDetail.history')}</h2>
+      <DataState
+        isPending={history.isPending}
+        error={history.error}
+        isEmpty={(history.data ?? []).length === 0}
+        emptyMessage={t('workItemDetail.noHistoryYet')}
+      >
+        <ol className="link-list" aria-label={t('workItemDetail.history')}>
+          {(history.data ?? []).map((entry) => (
+            <li key={entry.id}>
+              <span className="muted">{formatDateTime(entry.createdAt)}</span>{' '}
+              <strong>{entry.actor?.fullName ?? t('workItemDetail.system')}</strong>{' '}
+              {entry.statusChange === null ? (
+                <span>{entry.summary ?? humanize(entry.action)}</span>
+              ) : (
+                <span>
+                  {t('workItemDetail.statusChanged')}{' '}
+                  <Badge tone={WORK_ITEM_TONE[entry.statusChange.from]}>
+                    {humanize(entry.statusChange.from)}
+                  </Badge>{' '}
+                  →{' '}
+                  <Badge tone={WORK_ITEM_TONE[entry.statusChange.to]}>
+                    {humanize(entry.statusChange.to)}
+                  </Badge>
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </DataState>
     </section>
   );
 }

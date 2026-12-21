@@ -201,6 +201,22 @@ export interface WorkItemDetailView extends WorkItemView {
   children: Array<Pick<WorkItemView, 'id' | 'key' | 'title' | 'type' | 'status'>>;
 }
 
+/** Newest entries of a work item's history returned by `GET /work-items/:id/history`. */
+export const WORK_ITEM_HISTORY_LIMIT = 200;
+
+/**
+ * One change of a work item, read from the append-only audit trail so the
+ * team sees who moved it and when without needing audit-log access.
+ */
+export interface WorkItemHistoryEntryView {
+  id: string;
+  action: string;
+  summary: string | null;
+  statusChange: { from: WorkItemStatus; to: WorkItemStatus } | null;
+  actor: { id: string; fullName: string } | null;
+  createdAt: string;
+}
+
 // ---------------------------------------------------------------------------
 // Backlog (S4-F2)
 // ---------------------------------------------------------------------------

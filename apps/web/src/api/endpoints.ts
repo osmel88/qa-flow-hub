@@ -256,6 +256,7 @@ import type {
   ProjectQualitySettingsView,
   UpdateProjectQualitySettingsInput,
   LinkedTestCaseView,
+  WorkItemHistoryEntryView,
   WorkItemTestCaseLinkResult,
   ScopeRiskView,
   UpdateRiskAssessmentInput,
@@ -847,6 +848,7 @@ export const workItemsApi = {
   unlinkRequirement: (id: string, requirementId: string) =>
     apiFetch<void>(`/work-items/${id}/requirements/${requirementId}`, { method: 'DELETE' }),
   testCases: (id: string) => apiFetch<LinkedTestCaseView[]>(`/work-items/${id}/test-cases`),
+  history: (id: string) => apiFetch<WorkItemHistoryEntryView[]>(`/work-items/${id}/history`),
   linkTestCase: (id: string, testCaseId: string) =>
     apiFetch<WorkItemTestCaseLinkResult>(`/work-items/${id}/test-cases`, {
       method: 'POST',

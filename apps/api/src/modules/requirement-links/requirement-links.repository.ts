@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { CLOSED_DEFECT_STATUSES } from '@qa-flow-hub/shared';
 import {
   Requirement,
   RequirementLinkType,
@@ -187,6 +188,40 @@ export class RequirementLinksRepository extends TenantAwareRepository {
       },
       include: { testCase: { select: { id: true, key: true, title: true, priority: true } } },
       orderBy: { testCase: { key: 'asc' } },
+    });
+  }
+
+  /** Newest executed result of each run case of `testCaseIds` in live runs of the project. */
+  latestResultsOf(projectId: string, testCaseIds: readonly string[]) {
+    return this.prisma.testRunCase.findMany({
+      where: this.scope({
+        testCaseId: { in: [...testCaseIds] },
+        testRun: { projectId, deletedAt: null },
+      }),
+      select: {
+        testCaseId: true,
+        testRun: { select: { id: true, name: true } },
+        results: {
+          where: { status: { not: 'untested' as const } },
+          select: { id: true, status: true, executedAt: true },
+          orderBy: [{ executedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+        },
+      },
+    });
+  }
+
+  /** Outstanding defects raised against `testCaseIds`, oldest first. */
+  openDefectsOf(projectId: string, testCaseIds: readonly string[]) {
+    return this.prisma.defect.findMany({
+      where: this.scope({
+        projectId,
+        deletedAt: null,
+        testCaseId: { in: [...testCaseIds] },
+        status: { notIn: [...CLOSED_DEFECT_STATUSES] },
+      }),
+      select: { id: true, key: true, title: true, status: true, severity: true, testCaseId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 }

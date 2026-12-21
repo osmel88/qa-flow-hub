@@ -53,6 +53,7 @@ export const workItemDetail: Partial<Record<keyof typeof source, string>> = {
   'workItemDetail.chooseAnArtifact': 'Elige un artefacto…',
   'workItemDetail.linkArtifact': 'Vincular artefacto',
   'workItemDetail.notExecutedYet': 'Aún sin ejecutar',
+  'workItemDetail.resultUnavailable': 'Resultado no disponible',
   'workItemDetail.history': 'Historial',
   'workItemDetail.noHistoryYet': 'Todavía no hay cambios registrados.',
   'workItemDetail.system': 'Sistema',

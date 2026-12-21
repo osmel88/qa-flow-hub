@@ -101,9 +101,14 @@ export interface LinkedTestCaseView {
   priority: string;
   linkedAt: string;
   /**
+   * Whether the caller may see execution results (`testruns.read`). When
+   * `false`, `lastResult` is always `null` and says nothing about executions.
+   */
+  lastResultAvailable: boolean;
+  /**
    * Newest executed result of the case in a live run, so the work item shows
    * whether QA failed or the retest passed. `null` when never executed or when
-   * the caller cannot read test runs.
+   * `lastResultAvailable` is `false`.
    */
   lastResult: {
     status: TestResultStatus;

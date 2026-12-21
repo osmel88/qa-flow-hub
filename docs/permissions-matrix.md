@@ -220,8 +220,10 @@ archived projects are read-only; every change is an audited `role_change`.
 - Work item QA loop (Veritest cut 1): `GET /work-items/:id/history` needs
   `work_items.read`, so the whole team sees who moved an item and when
   without the organization audit log (owner/admin only). The linked test
-  cases of an item carry their newest result only with `testruns.read` and
-  their open defects only with `defects.read`; otherwise those stay empty.
+  cases of an item carry their newest result only with `testruns.read`
+  (`lastResultAvailable: false` otherwise, shown as "Result not available"
+  rather than "Not executed yet") and their open defects only with
+  `defects.read`; otherwise those stay empty.
 - Kanban board (S4-F7): reading needs `work_items.read`, moving cards
   `work_items.write` (read-only without it) and changing WIP limits
   `work_items.manage`; no new permission.

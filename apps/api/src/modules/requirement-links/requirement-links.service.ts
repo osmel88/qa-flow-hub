@@ -233,6 +233,7 @@ export class RequirementLinksService {
         title: row.testCase.title,
         priority: row.testCase.priority,
         linkedAt: row.createdAt.toISOString(),
+        lastResultAvailable: readRuns,
         lastResult:
           last === undefined
             ? null

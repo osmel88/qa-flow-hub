@@ -85,6 +85,7 @@ describe('Work item QA loop', () => {
 
   interface Linked {
     testCaseId: string;
+    lastResultAvailable: boolean;
     lastResult: { status: string; testRunId: string; testRunName: string } | null;
     openDefects: Array<{ id: string; key: string; status: string }>;
   }
@@ -147,7 +148,11 @@ describe('Work item QA loop', () => {
     const itemId = await story('Login story');
     const caseId = await testCase('Login works');
     ok(await post(`/api/v1/work-items/${itemId}/test-cases`, { testCaseId: caseId }));
-    expect(await linked(itemId)).toMatchObject({ lastResult: null, openDefects: [] });
+    expect(await linked(itemId)).toMatchObject({
+      lastResultAvailable: true,
+      lastResult: null,
+      openDefects: [],
+    });
 
     const failed = await execute(caseId, 'First pass', 'failed');
     const defect = ok<{ id: string; key: string }>(
@@ -165,6 +170,21 @@ describe('Work item QA loop', () => {
         openDefects: [{ id: defect.id, key: defect.key, status: 'open' }],
       });
     }
+
+    // Without testruns.read the result is withheld and flagged as such, so the
+    // client cannot mistake it for a case that was never executed.
+    ok(
+      await request(
+        'PUT',
+        `/api/v1/projects/${acme.projectId}/permissions/members/${tester.userId}`,
+        as(acme.owner, { overrides: [{ permission: 'testruns.read', effect: 'revoke' }] }),
+      ),
+    );
+    expect(await linked(itemId, tester)).toMatchObject({
+      lastResultAvailable: false,
+      lastResult: null,
+      openDefects: [{ id: defect.id }],
+    });
 
     const retest = await execute(caseId, 'Retest', 'passed');
     expect((await linked(itemId)).lastResult).toMatchObject({

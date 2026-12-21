@@ -49,6 +49,7 @@ export const workItemDetail = {
   'workItemDetail.chooseAnArtifact': 'Choose an artifact…',
   'workItemDetail.linkArtifact': 'Link artifact',
   'workItemDetail.notExecutedYet': 'Not executed yet',
+  'workItemDetail.resultUnavailable': 'Result not available',
   'workItemDetail.history': 'History',
   'workItemDetail.noHistoryYet': 'No changes recorded yet.',
   'workItemDetail.system': 'System',

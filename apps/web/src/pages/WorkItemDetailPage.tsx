@@ -22,6 +22,7 @@ import {
 } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
+import { LinkedTestResult } from '../components/LinkedTestResult';
 import { humanize, toneFor } from '../components/status';
 import { formatDateTime } from '../i18n/format';
 import { useProjectPermissions } from '../components/use-project-permissions';
@@ -536,19 +537,7 @@ function TestCasesSection({
               <Link to={`/test-cases/${row.testCaseId}`}>
                 <Badge tone="info">{row.key}</Badge> {row.title}
               </Link>{' '}
-              {row.lastResult === null ? (
-                <span className="muted">{t('workItemDetail.notExecutedYet')}</span>
-              ) : (
-                <span>
-                  <Badge tone={toneFor(row.lastResult.status)}>
-                    {humanize(row.lastResult.status)}
-                  </Badge>{' '}
-                  <Link to={`/test-runs/${row.lastResult.testRunId}`}>
-                    {row.lastResult.testRunName}
-                  </Link>{' '}
-                  <span className="muted">{formatDateTime(row.lastResult.executedAt)}</span>
-                </span>
-              )}{' '}
+              <LinkedTestResult row={row} />{' '}
               {row.openDefects.map((defect) => (
                 <span key={defect.id}>
                   <Badge tone={toneFor(defect.severity)}>{defect.key}</Badge>{' '}

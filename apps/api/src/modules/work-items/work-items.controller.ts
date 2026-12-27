@@ -2,8 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } fr
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ReparentWorkItemInput,
+  WorkItemProgressQuery,
   WorkItemTreeQuery,
   reparentWorkItemSchema,
+  workItemProgressQuerySchema,
   workItemTreeQuerySchema,
   BacklogQuery,
   BulkUpdateWorkItemsInput,
@@ -59,6 +61,13 @@ export class WorkItemsController {
     @Body(zodBody(reparentWorkItemSchema)) body: ReparentWorkItemInput,
   ) {
     return this.items.reparent(id, body);
+  }
+
+  @RequirePermission('work_items.read')
+  @Get('progress')
+  @ApiOperation({ summary: 'Done over non-cancelled work items of a project, counted in SQL' })
+  progress(@Query(zodQuery(workItemProgressQuerySchema)) query: WorkItemProgressQuery) {
+    return this.items.progress(query);
   }
 
   @RequirePermission('work_items.read')

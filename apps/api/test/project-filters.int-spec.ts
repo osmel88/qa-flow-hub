@@ -342,4 +342,104 @@ describe('Project list filters', () => {
     // The list filters are unaffected.
     expect(await keysOf('status=active')).toEqual(['ADM', defaultKey].sort());
   });
+
+  it('reports progress over non-cancelled, live work items of one visible project', async () => {
+    const { adminProjectId } = await setup();
+    const tester = await acme.addMember('tester');
+    type Progress = {
+      projectId: string;
+      done: number;
+      pending: number;
+      total: number;
+      percent: number | null;
+    };
+    const progressOf = async (
+      projectId: string,
+      account: TestAccount = acme.owner,
+      workspace: TestWorkspace = acme,
+    ) =>
+      ok<Progress>(
+        await get(`/api/v1/work-items/progress?projectId=${projectId}`, account, workspace),
+      );
+    const create = async (projectId: string, type: string, status = 'backlog') =>
+      ok<{ id: string }>(
+        await post('/api/v1/work-items', { projectId, title: `${type} ${status}`, type, status }),
+        201,
+      ).id;
+    const setStatus = async (id: string, status: string) =>
+      ok(await request('PATCH', `/api/v1/work-items/${id}`, as(acme.owner, { status })));
+
+    // Empty: no figure, not 100%.
+    expect(await progressOf(acme.projectId)).toEqual({
+      projectId: acme.projectId,
+      done: 0,
+      pending: 0,
+      total: 0,
+      percent: null,
+    });
+
+    const story = await create(acme.projectId, 'story');
+    const bug = await create(acme.projectId, 'bug');
+    expect(await progressOf(acme.projectId)).toMatchObject({ done: 0, total: 2, percent: 0 });
+
+    // Mixed, of every type; cancelled and deleted items are not eligible.
+    const task = await create(acme.projectId, 'task', 'in_progress');
+    const epic = await create(acme.projectId, 'epic');
+    await setStatus(story, 'done');
+    await setStatus(epic, 'cancelled');
+    const gone = await create(acme.projectId, 'spike', 'done');
+    expect((await request('DELETE', `/api/v1/work-items/${gone}`, as(acme.owner))).statusCode).toBe(
+      204,
+    );
+    expect(await progressOf(acme.projectId)).toMatchObject({
+      done: 1,
+      pending: 2,
+      total: 3,
+      percent: 33,
+    });
+
+    await setStatus(bug, 'done');
+    await setStatus(task, 'done');
+    expect(await progressOf(acme.projectId)).toMatchObject({ done: 3, total: 3, percent: 100 });
+
+    // Reopening makes it pending again.
+    await setStatus(bug, 'in_progress');
+    expect(await progressOf(acme.projectId)).toMatchObject({
+      done: 2,
+      pending: 1,
+      total: 3,
+      percent: 66,
+    });
+
+    // Another project and another organization keep their own counts.
+    await create(adminProjectId, 'task', 'done');
+    expect(await progressOf(adminProjectId)).toMatchObject({ done: 1, total: 1, percent: 100 });
+    expect(await progressOf(acme.projectId)).toMatchObject({ done: 2, total: 3 });
+    expect(await progressOf(globex.projectId, globex.owner, globex)).toMatchObject({
+      total: 0,
+      percent: null,
+    });
+    expect(
+      (await get(`/api/v1/work-items/progress?projectId=${acme.projectId}`, globex.owner, globex))
+        .statusCode,
+    ).toBe(404);
+
+    // A member with work_items.read sees the same figures; a hidden project is a 404.
+    expect(await progressOf(acme.projectId, tester)).toMatchObject({ done: 2, total: 3 });
+    expect(
+      (await get(`/api/v1/work-items/progress?projectId=${adminProjectId}`, tester)).statusCode,
+    ).toBe(404);
+    // Without work_items.read: 403 and no figures.
+    ok(
+      await request(
+        'PUT',
+        `/api/v1/projects/${acme.projectId}/permissions/members/${tester.userId}`,
+        as(acme.owner, { overrides: [{ permission: 'work_items.read', effect: 'revoke' }] }),
+      ),
+    );
+    const denied = await get(`/api/v1/work-items/progress?projectId=${acme.projectId}`, tester);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.body).not.toMatch(/"total"|"done"/);
+    expect((await get('/api/v1/work-items/progress')).statusCode).toBe(400);
+  });
 });

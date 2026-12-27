@@ -67,4 +67,12 @@ export const projects: Partial<Record<keyof typeof source, string>> = {
   'projects.plannedDatesOrder':
     'La entrega planificada no puede ser anterior al inicio planificado.',
   'projects.planningSaveFailed': 'No se pudo guardar la planificación.',
+  'projects.progress': 'Progreso',
+  'projects.progressCount':
+    '{done} de {total} elementos de trabajo terminados ({pending} pendientes)',
+  'projects.progressEmpty': 'Sin elementos',
+  'projects.progressUnavailable':
+    'No disponible: tu rol en este proyecto no permite ver sus elementos de trabajo.',
+  'projects.progressExplanation':
+    'Elementos de trabajo terminados sobre todos los del proyecto, de cualquier tipo, salvo los cancelados y eliminados. Los reabiertos cuentan como pendientes.',
 };

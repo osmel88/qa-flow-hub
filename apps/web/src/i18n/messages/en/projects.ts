@@ -62,4 +62,11 @@ export const projects = {
   'projects.clearPlanning': 'Clear fields',
   'projects.plannedDatesOrder': 'The planned delivery cannot be before the planned start.',
   'projects.planningSaveFailed': 'The planning could not be saved.',
+  'projects.progress': 'Progress',
+  'projects.progressCount': '{done} of {total} work items done ({pending} pending)',
+  'projects.progressEmpty': 'No work items',
+  'projects.progressUnavailable':
+    'Not available: your role in this project cannot see its work items.',
+  'projects.progressExplanation':
+    'Done work items over all work items of this project, of every type, except cancelled and deleted ones. Reopened items count as pending.',
 } as const;

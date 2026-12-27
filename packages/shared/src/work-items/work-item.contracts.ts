@@ -385,6 +385,43 @@ export function computeRollup(
   };
 }
 
+/**
+ * Progress of a project: done items over every live item
+ * that was not cancelled, of any type, each counted once. Deleted items are
+ * not live. `percent` is rounded down, so it only reads 100 when every
+ * eligible item is done, and is `null` without eligible items: no progress
+ * is not 100%.
+ */
+export const workItemProgressQuerySchema = z.object({ projectId: idSchema });
+export type WorkItemProgressQuery = z.infer<typeof workItemProgressQuerySchema>;
+
+export interface WorkItemProgress {
+  done: number;
+  /** Eligible but not done: every other status, reopened items included. */
+  pending: number;
+  /** Eligible items: every status but `cancelled`. */
+  total: number;
+  percent: number | null;
+}
+
+export interface WorkItemProgressView extends WorkItemProgress {
+  projectId: string;
+}
+
+export function workItemProgress(
+  counts: Partial<Record<WorkItemStatus, number>>,
+): WorkItemProgress {
+  let done = 0;
+  let pending = 0;
+  for (const status of WORK_ITEM_STATUSES) {
+    const count = counts[status] ?? 0;
+    if (status === 'done') done += count;
+    else if (status !== 'cancelled') pending += count;
+  }
+  const total = done + pending;
+  return { done, pending, total, percent: total === 0 ? null : Math.floor((done * 100) / total) };
+}
+
 export const workItemTreeQuerySchema = z.object({
   projectId: idSchema,
   /** Only this item's subtree. */

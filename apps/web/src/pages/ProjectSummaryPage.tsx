@@ -4,7 +4,7 @@ import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/u
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { projectsApi } from '../api/endpoints';
+import { projectsApi, workItemsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
@@ -108,6 +108,12 @@ export function ProjectSummaryPage(): React.JSX.Element {
                 <dd>{formatDateTime(project.data.createdAt)}</dd>
               </dl>
             </section>
+
+            <ProgressSection
+              projectId={projectId}
+              canRead={can('work_items.read')}
+              permissionsPending={permissionsPending}
+            />
 
             <PlanningSection
               project={project.data}
@@ -313,6 +319,61 @@ function PlanningSection({
             </Button>
           </div>
         </form>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Done over every non-cancelled, non-deleted work item of the project, counted
+ * by the API in one aggregate query. Without `work_items.read` nothing is
+ * requested and no figure is shown. The key sits under `work-items`, so every
+ * screen that changes an item already invalidates it.
+ */
+function ProgressSection({
+  projectId,
+  canRead,
+  permissionsPending,
+}: {
+  projectId: string;
+  canRead: boolean;
+  permissionsPending: boolean;
+}): React.JSX.Element {
+  const progress = useQuery({
+    queryKey: ['work-items', 'progress', projectId],
+    queryFn: () => workItemsApi.progress(projectId),
+    enabled: canRead,
+  });
+
+  return (
+    <section className="card" aria-labelledby="project-progress">
+      <h2 id="project-progress">{t('projects.progress')}</h2>
+      {permissionsPending ? null : !canRead ? (
+        <p className="muted">{t('projects.progressUnavailable')}</p>
+      ) : (
+        <DataState isPending={progress.isPending} error={progress.error}>
+          {progress.data !== undefined &&
+            (progress.data.percent === null ? (
+              <p className="muted">{t('projects.progressEmpty')}</p>
+            ) : (
+              <>
+                <p>
+                  <strong>{progress.data.percent}%</strong>{' '}
+                  {t('projects.progressCount', {
+                    done: progress.data.done,
+                    total: progress.data.total,
+                    pending: progress.data.pending,
+                  })}
+                </p>
+                <progress
+                  aria-label={t('projects.progress')}
+                  max={progress.data.total}
+                  value={progress.data.done}
+                />
+              </>
+            ))}
+          <p className="muted">{t('projects.progressExplanation')}</p>
+        </DataState>
       )}
     </section>
   );

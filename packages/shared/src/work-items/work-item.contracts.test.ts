@@ -7,6 +7,7 @@ import {
   listWorkItemsQuerySchema,
   normalizeLabels,
   updateWorkItemSchema,
+  workItemProgress,
 } from './work-item.contracts.js';
 
 describe('work item contracts', () => {
@@ -114,5 +115,38 @@ describe('hierarchy rollups', () => {
     expect(reparentWorkItemSchema.safeParse({ parentId: null }).success).toBe(true);
     expect(reparentWorkItemSchema.safeParse({ parentId: 'wi_1', version: 2 }).success).toBe(true);
     expect(reparentWorkItemSchema.safeParse({}).success).toBe(false);
+  });
+
+  describe('workItemProgress', () => {
+    it('has no percentage without eligible items, not 100%', () => {
+      expect(workItemProgress({})).toEqual({ done: 0, pending: 0, total: 0, percent: null });
+      expect(workItemProgress({ cancelled: 3 })).toEqual({
+        done: 0,
+        pending: 0,
+        total: 0,
+        percent: null,
+      });
+    });
+
+    it('counts done over every status but cancelled', () => {
+      expect(workItemProgress({ backlog: 2 })).toMatchObject({ done: 0, total: 2, percent: 0 });
+      expect(
+        workItemProgress({
+          backlog: 1,
+          ready: 1,
+          in_progress: 1,
+          blocked: 1,
+          in_review: 1,
+          done: 5,
+          cancelled: 4,
+        }),
+      ).toEqual({ done: 5, pending: 5, total: 10, percent: 50 });
+      expect(workItemProgress({ done: 3, cancelled: 1 })).toMatchObject({ total: 3, percent: 100 });
+    });
+
+    it('rounds down so only a finished project reads 100%', () => {
+      expect(workItemProgress({ done: 199, in_progress: 1 }).percent).toBe(99);
+      expect(workItemProgress({ done: 1, backlog: 2 }).percent).toBe(33);
+    });
   });
 });

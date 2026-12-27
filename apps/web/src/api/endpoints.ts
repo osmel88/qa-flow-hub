@@ -108,6 +108,7 @@ import type {
   ListWorkItemsQuery,
   UpdateWorkItemInput,
   WorkItemDetailView,
+  WorkItemProgressView,
   WorkItemView,
   CreateCustomFieldInput,
   CustomFieldEntity,
@@ -850,6 +851,8 @@ export const workItemsApi = {
   list: (params: Omit<ListWorkItemsQuery, 'page' | 'pageSize'>) =>
     apiFetch<Paginated<WorkItemView>>(`/work-items${query({ ...params, pageSize: 100 })}`),
   get: (id: string) => apiFetch<WorkItemDetailView>(`/work-items/${id}`),
+  progress: (projectId: string) =>
+    apiFetch<WorkItemProgressView>(`/work-items/progress${query({ projectId })}`),
   linkRequirement: (id: string, requirementId: string) =>
     apiFetch<RequirementLinkResult>(`/work-items/${id}/requirements`, {
       method: 'POST',

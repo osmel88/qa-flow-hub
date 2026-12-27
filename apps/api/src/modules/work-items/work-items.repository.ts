@@ -40,6 +40,16 @@ export class WorkItemsRepository extends TenantAwareRepository {
     super(prisma, tenant);
   }
 
+  /** Live items of a project per status, in one aggregate query. */
+  async statusCounts(projectId: string): Promise<Partial<Record<WorkItemStatus, number>>> {
+    const rows = await this.prisma.workItem.groupBy({
+      by: ['status'],
+      where: this.active({ projectId }),
+      _count: { _all: true },
+    });
+    return Object.fromEntries(rows.map((row) => [row.status, row._count._all]));
+  }
+
   /** Audit entries of one work item, newest first. */
   history(workItemId: string, take: number) {
     return this.prisma.auditLog.findMany({

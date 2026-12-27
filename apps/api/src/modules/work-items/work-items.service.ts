@@ -21,6 +21,9 @@ import {
   normalizeLabels,
   CreateWorkItemInput,
   ListWorkItemsQuery,
+  WorkItemProgressQuery,
+  WorkItemProgressView,
+  workItemProgress,
   Paginated,
   UpdateWorkItemInput,
   WorkItemDetailView,
@@ -135,6 +138,15 @@ export class WorkItemsService {
     });
 
     return toWorkItemView(created);
+  }
+
+  /** Done over eligible items of one visible project (see `workItemProgress`). */
+  async progress(query: WorkItemProgressQuery): Promise<WorkItemProgressView> {
+    const projectId = await this.access.authorizeProjectScope(query.projectId);
+    if (projectId === null) {
+      throw new NotFoundError('Project');
+    }
+    return { projectId, ...workItemProgress(await this.items.statusCounts(projectId)) };
   }
 
   async list(query: ListWorkItemsQuery): Promise<Paginated<WorkItemView>> {

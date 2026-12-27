@@ -287,6 +287,11 @@ archived projects are read-only; every change is an audited `role_change`.
   naming a lead grants no access and changes no role. The Web offers only the
   members with `hasAccess`. Dates are calendar days (`YYYY-MM-DD`, a `DATE`
   column), start ≤ delivery when both are set; `null` clears any of the three.
+- The project progress in the summary reads `GET /work-items/progress`
+  (`work_items.read`, project-scoped like every work item route): done over
+  every live, non-cancelled work item of that project, counted in one
+  aggregate query. A hidden or foreign project is a 404; without the
+  permission it is a 403 and the Web shows "Not available" without asking.
 - Overrides can only be set for a member who can see the project (409
   otherwise), and work (defects, run cases) can only be assigned to such a
   member (400), so a notification never names a project to a person who cannot

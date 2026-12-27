@@ -11,6 +11,7 @@ import { ProjectSummaryPage, participants } from './ProjectSummaryPage';
 const get = vi.fn();
 const members = vi.fn();
 const update = vi.fn();
+const progress = vi.fn();
 const selectProject = vi.fn();
 const state: { granted: Permission[] } = { granted: [] };
 
@@ -69,6 +70,9 @@ vi.mock('../api/endpoints', () => ({
     members: (...args: unknown[]) => members(...args) as unknown,
     update: (...args: unknown[]) => update(...args) as unknown,
   },
+  workItemsApi: {
+    progress: (...args: unknown[]) => progress(...args) as unknown,
+  },
 }));
 
 vi.mock('../project/project-context', () => ({
@@ -93,8 +97,17 @@ function renderSummary() {
   );
 }
 
+const counts = (done: number, pending: number) => ({
+  projectId: 'proj_1',
+  done,
+  pending,
+  total: done + pending,
+  percent: done + pending === 0 ? null : Math.floor((done * 100) / (done + pending)),
+});
+
 beforeEach(() => {
   get.mockResolvedValue(project);
+  progress.mockResolvedValue(counts(0, 0));
   members.mockResolvedValue({ data: team, meta: { page: 1, pageSize: 100, total: 3 } });
   state.granted = ['members.read', 'work_items.write'];
 });
@@ -345,6 +358,84 @@ describe('ProjectSummaryPage', () => {
       expect(within(section).getAllByText('Sin fecha')).toHaveLength(2);
       expect(within(section).getByText('Responsable del proyecto')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Editar planificación' })).toBeInTheDocument();
+    });
+  });
+
+  describe('progress', () => {
+    const section = () => screen.getByRole('region', { name: 'Progress' });
+
+    beforeEach(() => {
+      state.granted = ['work_items.read'];
+    });
+
+    it('says there are no work items instead of a 100%', async () => {
+      renderSummary();
+
+      expect(await screen.findByText('No work items')).toBeInTheDocument();
+      expect(progress).toHaveBeenCalledWith('proj_1');
+      expect(within(section()).queryByText(/%/)).not.toBeInTheDocument();
+      expect(within(section()).queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [0, 4, '0%', '0 of 4 work items done (4 pending)'],
+      [3, 1, '75%', '3 of 4 work items done (1 pending)'],
+      [4, 0, '100%', '4 of 4 work items done (0 pending)'],
+    ])('shows %i done and %i pending as a figure and a bar', async (done, pending, pct, text) => {
+      progress.mockResolvedValue(counts(done, pending));
+      renderSummary();
+
+      expect(await screen.findByText(pct)).toBeInTheDocument();
+      expect(within(section()).getByText(text)).toBeInTheDocument();
+      const bar = within(section()).getByRole('progressbar', { name: 'Progress' });
+      expect(bar).toHaveAttribute('max', String(done + pending));
+      expect(bar).toHaveAttribute('value', String(done));
+      expect(within(section()).getByText(/except cancelled and deleted/)).toBeInTheDocument();
+    });
+
+    it('shows not available without work_items.read and asks for nothing', async () => {
+      state.granted = ['members.read'];
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Progress' });
+      expect(
+        within(section()).getByText(
+          'Not available: your role in this project cannot see its work items.',
+        ),
+      ).toBeInTheDocument();
+      expect(progress).not.toHaveBeenCalled();
+      expect(within(section()).queryByText(/\d/)).not.toBeInTheDocument();
+      expect(within(section()).queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    it('shows the API error instead of a figure', async () => {
+      progress.mockRejectedValue(new ApiError(500, 'INTERNAL', 'Something went wrong'));
+      renderSummary();
+
+      expect(
+        await within(await screen.findByRole('region', { name: 'Progress' })).findByText(
+          'Something went wrong',
+        ),
+      ).toBeInTheDocument();
+      expect(within(section()).queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+
+    it('is translated into Spanish', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      renderSummary();
+      expect(await screen.findByText('Sin elementos')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Progreso' })).toBeInTheDocument();
+    });
+
+    it('is translated into Spanish when not available', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      state.granted = [];
+      renderSummary();
+      expect(
+        await screen.findByText(
+          'No disponible: tu rol en este proyecto no permite ver sus elementos de trabajo.',
+        ),
+      ).toBeInTheDocument();
     });
   });
 });

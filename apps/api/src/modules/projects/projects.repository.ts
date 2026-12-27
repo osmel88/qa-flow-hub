@@ -5,8 +5,11 @@ import { PrismaService, PrismaTransaction } from '../../database/prisma.service'
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
 
+const person = { select: { id: true, fullName: true } } as const;
+
 const withCreator = {
-  createdBy: { select: { id: true, fullName: true } },
+  createdBy: person,
+  lead: person,
 } satisfies Prisma.ProjectInclude;
 
 export type ProjectWithCreator = Prisma.ProjectGetPayload<{ include: typeof withCreator }>;
@@ -102,7 +105,7 @@ export class ProjectsRepository extends TenantAwareRepository {
         ...(ids === undefined ? {} : { id: { in: [...ids] } }),
       }),
       distinct: ['createdById'],
-      select: withCreator,
+      select: { createdBy: person },
     });
     return rows
       .flatMap((row) => (row.createdBy === null ? [] : [row.createdBy]))
@@ -116,7 +119,10 @@ export class ProjectsRepository extends TenantAwareRepository {
    * of the statement. The count tells the service whether the row existed
    * *within this organization*.
    */
-  async update(id: string, data: Prisma.ProjectUpdateInput): Promise<ProjectWithCreator | null> {
+  async update(
+    id: string,
+    data: Prisma.ProjectUncheckedUpdateManyInput,
+  ): Promise<ProjectWithCreator | null> {
     const { count } = await this.prisma.project.updateMany({ where: this.active({ id }), data });
     return count === 0 ? null : this.findByIdWithCreator(id);
   }

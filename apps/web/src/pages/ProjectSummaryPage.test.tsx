@@ -1,5 +1,5 @@
 import type { Permission, ProjectMemberView, ProjectView } from '@qa-flow-hub/shared';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { ProjectSummaryPage, participants } from './ProjectSummaryPage';
 
 const get = vi.fn();
 const members = vi.fn();
+const update = vi.fn();
 const selectProject = vi.fn();
 const state: { granted: Permission[] } = { granted: [] };
 
@@ -23,6 +24,9 @@ const project: ProjectView = {
   createdAt: '2026-01-01T10:00:00.000Z',
   updatedAt: '2026-01-01T10:00:00.000Z',
   createdBy: { id: 'user_ana', fullName: 'Ana Owner' },
+  lead: null,
+  plannedStartDate: null,
+  plannedDeliveryDate: null,
 };
 
 function member(overrides: Partial<ProjectMemberView>): ProjectMemberView {
@@ -63,6 +67,7 @@ vi.mock('../api/endpoints', () => ({
   projectsApi: {
     get: (...args: unknown[]) => get(...args) as unknown,
     members: (...args: unknown[]) => members(...args) as unknown,
+    update: (...args: unknown[]) => update(...args) as unknown,
   },
 }));
 
@@ -194,5 +199,152 @@ describe('ProjectSummaryPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Acceso a proyectos' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Asignar tareas' })).toBeInTheDocument();
+  });
+
+  describe('planning', () => {
+    const planning = () => screen.getByRole('region', { name: 'Planning' });
+
+    it('says the lead is unassigned and the dates are not set on older projects', async () => {
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(within(planning()).getByText('Unassigned')).toBeInTheDocument();
+      expect(within(planning()).getAllByText('No date')).toHaveLength(2);
+    });
+
+    it('shows the lead and the planned days exactly as stored', async () => {
+      get.mockResolvedValue({
+        ...project,
+        lead: { id: 'u_bob', fullName: 'Bob Dev' },
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      });
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(within(planning()).getByText('Bob Dev')).toBeInTheDocument();
+      expect(within(planning()).getByText('2026-03-01')).toBeInTheDocument();
+      expect(within(planning()).getByText('2026-03-31')).toBeInTheDocument();
+      expect(within(planning()).queryByText('Ana Owner')).not.toBeInTheDocument();
+    });
+
+    it('edits the planning with a lead chosen among members with access', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      const saved = {
+        ...project,
+        lead: { id: 'u_bob', fullName: 'Bob Dev' },
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      };
+      update.mockResolvedValue(saved);
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      const lead = screen.getByLabelText('Project lead');
+      await screen.findByRole('option', { name: 'Bob Dev' });
+      expect(
+        within(lead)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Unassigned', 'Bob Dev', 'Zoe Tester']);
+      await user.selectOptions(lead, 'u_bob');
+      fireEvent.change(screen.getByLabelText('Planned start'), { target: { value: '2026-03-01' } });
+      fireEvent.change(screen.getByLabelText('Planned delivery'), {
+        target: { value: '2026-03-31' },
+      });
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(update).toHaveBeenCalledWith('proj_1', {
+        leadId: 'u_bob',
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      });
+      expect(await within(planning()).findByText('2026-03-31')).toBeInTheDocument();
+      expect(within(planning()).getByText('Bob Dev')).toBeInTheDocument();
+    });
+
+    it('refuses a delivery before the start', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      fireEvent.change(screen.getByLabelText('Planned start'), { target: { value: '2026-03-02' } });
+      fireEvent.change(screen.getByLabelText('Planned delivery'), {
+        target: { value: '2026-03-01' },
+      });
+
+      expect(
+        screen.getByText('The planned delivery cannot be before the planned start.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save planning' })).toBeDisabled();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('clears the lead and both dates', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      get.mockResolvedValue({
+        ...project,
+        lead: { id: 'u_bob', fullName: 'Bob Dev' },
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      });
+      update.mockResolvedValue(project);
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      await user.click(screen.getByRole('button', { name: 'Clear fields' }));
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(update).toHaveBeenCalledWith('proj_1', {
+        leadId: null,
+        plannedStartDate: null,
+        plannedDeliveryDate: null,
+      });
+      expect(await within(planning()).findByText('Unassigned')).toBeInTheDocument();
+    });
+
+    it('shows the API error when the save is refused', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      update.mockRejectedValue(
+        new ApiError(400, 'VALIDATION_ERROR', 'The lead has no access to this project'),
+      );
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+    });
+
+    it('offers editing only with project.manage and on an active project', async () => {
+      renderSummary();
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(screen.queryByRole('button', { name: 'Edit planning' })).not.toBeInTheDocument();
+    });
+
+    it('does not offer editing an archived project', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      get.mockResolvedValue({ ...project, status: 'archived', archivedAt: '2026-02-01T00:00:00Z' });
+      renderSummary();
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(screen.queryByRole('button', { name: 'Edit planning' })).not.toBeInTheDocument();
+    });
+
+    it('is translated into Spanish', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      state.granted = ['members.read', 'project.manage'];
+      renderSummary();
+
+      expect(await screen.findByRole('heading', { name: 'Planificación' })).toBeInTheDocument();
+      const section = screen.getByRole('region', { name: 'Planificación' });
+      expect(within(section).getByText('Sin asignar')).toBeInTheDocument();
+      expect(within(section).getAllByText('Sin fecha')).toHaveLength(2);
+      expect(within(section).getByText('Responsable del proyecto')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Editar planificación' })).toBeInTheDocument();
+    });
   });
 });

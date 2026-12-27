@@ -36,6 +36,9 @@ const webProject: ProjectView = {
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
   createdBy: { id: 'user_ana', fullName: 'Ana Owner' },
+  lead: null,
+  plannedStartDate: null,
+  plannedDeliveryDate: null,
 };
 
 const legacyProject: ProjectView = {
@@ -44,6 +47,9 @@ const legacyProject: ProjectView = {
   key: 'OLD',
   name: 'Legacy',
   createdBy: null,
+  lead: null,
+  plannedStartDate: null,
+  plannedDeliveryDate: null,
 };
 
 vi.mock('../api/endpoints', () => ({

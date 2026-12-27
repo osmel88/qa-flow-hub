@@ -1,8 +1,11 @@
-import type { ProjectMemberView } from '@qa-flow-hub/shared';
-import { Badge, Button, DataState } from '@qa-flow-hub/ui';
-import { useQuery } from '@tanstack/react-query';
+import { plannedDatesInOrder } from '@qa-flow-hub/shared';
+import type { ProjectMemberView, ProjectView } from '@qa-flow-hub/shared';
+import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { projectsApi } from '../api/endpoints';
+import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
 import { useProjectPermissions } from '../components/use-project-permissions';
@@ -106,6 +109,12 @@ export function ProjectSummaryPage(): React.JSX.Element {
               </dl>
             </section>
 
+            <PlanningSection
+              project={project.data}
+              team={team}
+              canEdit={can('project.manage') && project.data.status === 'active'}
+            />
+
             <section className="card" aria-labelledby="project-team">
               <h2 id="project-team">{t('projects.team')}</h2>
               {permissionsPending ? null : !canSeeMembers ? (
@@ -148,5 +157,163 @@ export function ProjectSummaryPage(): React.JSX.Element {
         )}
       </DataState>
     </>
+  );
+}
+
+interface PlanningDraft {
+  leadId: string;
+  plannedStartDate: string;
+  plannedDeliveryDate: string;
+}
+
+function draftOf(project: ProjectView): PlanningDraft {
+  return {
+    leadId: project.lead?.id ?? '',
+    plannedStartDate: project.plannedStartDate ?? '',
+    plannedDeliveryDate: project.plannedDeliveryDate ?? '',
+  };
+}
+
+const orNull = (value: string): string | null => (value === '' ? null : value);
+
+/**
+ * The lead and the planned days. Dates are calendar days shown as stored
+ * (`YYYY-MM-DD`), never converted through a time zone. The lead is chosen
+ * among the members who already see the project; the API enforces the same
+ * rule and `project.manage`, which is what shows the Edit button here.
+ */
+function PlanningSection({
+  project,
+  team,
+  canEdit,
+}: {
+  project: ProjectView;
+  team: readonly ProjectMemberView[];
+  canEdit: boolean;
+}): React.JSX.Element {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<PlanningDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: (value: PlanningDraft) =>
+      projectsApi.update(project.id, {
+        leadId: orNull(value.leadId),
+        plannedStartDate: orNull(value.plannedStartDate),
+        plannedDeliveryDate: orNull(value.plannedDeliveryDate),
+      }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(['project-summary', project.id], updated);
+      setDraft(null);
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+    onError: (cause) => {
+      setError(cause instanceof ApiError ? cause.message : t('projects.planningSaveFailed'));
+    },
+  });
+
+  // A lead who lost access since being named stays selectable as is, so
+  // saving the dates does not silently clear them.
+  const leadOptions = [
+    { value: '', label: t('projects.unassigned') },
+    ...team.map((member) => ({ value: member.userId, label: member.fullName })),
+    ...(project.lead !== null && !team.some((member) => member.userId === project.lead?.id)
+      ? [{ value: project.lead.id, label: project.lead.fullName }]
+      : []),
+  ];
+
+  const datesInOrder =
+    draft === null ||
+    plannedDatesInOrder({
+      plannedStartDate: orNull(draft.plannedStartDate),
+      plannedDeliveryDate: orNull(draft.plannedDeliveryDate),
+    });
+
+  return (
+    <section className="card" aria-labelledby="project-planning">
+      <h2 id="project-planning">{t('projects.planning')}</h2>
+      {draft === null ? (
+        <>
+          <dl className="details">
+            <dt>{t('projects.lead')}</dt>
+            <dd>
+              {project.lead === null ? (
+                <span className="muted">{t('projects.unassigned')}</span>
+              ) : (
+                project.lead.fullName
+              )}
+            </dd>
+            <dt>{t('projects.plannedStartDate')}</dt>
+            <dd>
+              {project.plannedStartDate ?? <span className="muted">{t('projects.noDate')}</span>}
+            </dd>
+            <dt>{t('projects.plannedDeliveryDate')}</dt>
+            <dd>
+              {project.plannedDeliveryDate ?? <span className="muted">{t('projects.noDate')}</span>}
+            </dd>
+          </dl>
+          {canEdit && (
+            <Button variant="secondary" onClick={() => setDraft(draftOf(project))}>
+              {t('projects.editPlanning')}
+            </Button>
+          )}
+        </>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (datesInOrder) save.mutate(draft);
+          }}
+        >
+          <SelectField
+            label={t('projects.lead')}
+            value={draft.leadId}
+            options={leadOptions}
+            onChange={(event) => setDraft({ ...draft, leadId: event.target.value })}
+          />
+          <TextField
+            label={t('projects.plannedStartDate')}
+            type="date"
+            value={draft.plannedStartDate}
+            onChange={(event) => setDraft({ ...draft, plannedStartDate: event.target.value })}
+          />
+          <TextField
+            label={t('projects.plannedDeliveryDate')}
+            type="date"
+            value={draft.plannedDeliveryDate}
+            error={datesInOrder ? undefined : t('projects.plannedDatesOrder')}
+            onChange={(event) => setDraft({ ...draft, plannedDeliveryDate: event.target.value })}
+          />
+          {error !== null && (
+            <p role="alert" className="ui-field__error">
+              {error}
+            </p>
+          )}
+          <div className="row-actions">
+            <Button type="submit" disabled={!datesInOrder || save.isPending}>
+              {t('projects.savePlanning')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setDraft({ leadId: '', plannedStartDate: '', plannedDeliveryDate: '' })
+              }
+            >
+              {t('projects.clearPlanning')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDraft(null);
+                setError(null);
+              }}
+            >
+              {t('projects.cancel')}
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

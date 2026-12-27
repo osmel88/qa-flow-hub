@@ -280,6 +280,13 @@ archived projects are read-only; every change is an audited `role_change`.
   shortcuts open the existing Project access and Work items screens (the latter
   only with `work_items.write`, which assigning a task already needs); those
   screens and the API keep enforcing every change.
+- The project lead and planned start/delivery days are edited through the
+  existing `PATCH /projects/:id` (`project.manage`, active projects only) and
+  audited like any project update. The lead must be an active member who
+  already sees the project (owner/admin, or a project grant), otherwise 400;
+  naming a lead grants no access and changes no role. The Web offers only the
+  members with `hasAccess`. Dates are calendar days (`YYYY-MM-DD`, a `DATE`
+  column), start ≤ delivery when both are set; `null` clears any of the three.
 - Overrides can only be set for a member who can see the project (409
   otherwise), and work (defects, run cases) can only be assigned to such a
   member (400), so a notification never names a project to a person who cannot

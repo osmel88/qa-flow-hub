@@ -60,7 +60,7 @@ export class ProjectsController {
   @ProjectScoped()
   @RequirePermission('project.manage')
   @Patch(':id')
-  @ApiOperation({ summary: 'Rename a project or change its description' })
+  @ApiOperation({ summary: 'Rename a project, or change its description, lead or planned dates' })
   update(@Param('id') id: string, @Body(zodBody(updateProjectSchema)) body: UpdateProjectInput) {
     return this.projects.update(id, body);
   }

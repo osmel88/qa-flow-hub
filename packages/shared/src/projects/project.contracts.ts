@@ -37,13 +37,53 @@ export type CreateProjectInput = z.infer<typeof createProjectSchema>;
  * types. It has its own endpoints, `POST /projects/:id/archive` and
  * `/restore`, so the audit trail records the intent rather than a diff.
  */
+/** A calendar day, `YYYY-MM-DD`: no time and no time zone, so it never shifts. */
+const calendarDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD')
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }, 'Not a valid date');
+
+export const PROJECT_PLANNED_DATES_ORDER_MESSAGE =
+  'The planned delivery date cannot be before the planned start date';
+
+/**
+ * Whether the planned dates are in order; a missing date never conflicts. The
+ * API checks the stored value too when only one of them is sent.
+ */
+export function plannedDatesInOrder(value: {
+  plannedStartDate?: string | null | undefined;
+  plannedDeliveryDate?: string | null | undefined;
+}): boolean {
+  return (
+    value.plannedStartDate === undefined ||
+    value.plannedStartDate === null ||
+    value.plannedDeliveryDate === undefined ||
+    value.plannedDeliveryDate === null ||
+    value.plannedStartDate <= value.plannedDeliveryDate
+  );
+}
+
+/**
+ * The planning fields are optional and `null` clears them. `leadId` must be a
+ * member who can already see the project: naming a lead never grants access.
+ */
 export const updateProjectSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
     description: z.string().trim().max(2000).nullish(),
+    leadId: z.string().trim().min(1).max(64).nullish(),
+    plannedStartDate: calendarDate.nullish(),
+    plannedDeliveryDate: calendarDate.nullish(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Provide at least one field to update',
+  })
+  .refine(plannedDatesInOrder, {
+    message: PROJECT_PLANNED_DATES_ORDER_MESSAGE,
+    path: ['plannedDeliveryDate'],
   });
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
@@ -129,6 +169,11 @@ export interface ProjectView {
    * than the field whose creation is not in the audit trail stay unknown.
    */
   createdBy: ProjectCreatorView | null;
+  /** The member responsible for the project, if one was named; not the creator. */
+  lead: ProjectCreatorView | null;
+  /** Planned calendar days, `YYYY-MM-DD`; `null` when not planned. */
+  plannedStartDate: string | null;
+  plannedDeliveryDate: string | null;
   createdAt: string;
   updatedAt: string;
 }

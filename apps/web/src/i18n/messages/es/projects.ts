@@ -55,4 +55,16 @@ export const projects: Partial<Record<keyof typeof source, string>> = {
   'projects.teamNotVisible': 'Tu rol en este proyecto no permite ver sus miembros.',
   'projects.openProjectAccess': 'Acceso a proyectos',
   'projects.openTaskAssignment': 'Asignar tareas',
+  'projects.planning': 'Planificación',
+  'projects.lead': 'Responsable del proyecto',
+  'projects.unassigned': 'Sin asignar',
+  'projects.plannedStartDate': 'Inicio planificado',
+  'projects.plannedDeliveryDate': 'Entrega planificada',
+  'projects.noDate': 'Sin fecha',
+  'projects.editPlanning': 'Editar planificación',
+  'projects.savePlanning': 'Guardar planificación',
+  'projects.clearPlanning': 'Limpiar campos',
+  'projects.plannedDatesOrder':
+    'La entrega planificada no puede ser anterior al inicio planificado.',
+  'projects.planningSaveFailed': 'No se pudo guardar la planificación.',
 };

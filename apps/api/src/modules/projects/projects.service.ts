@@ -3,12 +3,19 @@ import { AuditAction, Project, ProjectStatus } from '@prisma/client';
 import {
   CreateProjectInput,
   ListProjectsQuery,
+  PROJECT_PLANNED_DATES_ORDER_MESSAGE,
   Paginated,
   ProjectCreatorView,
   ProjectView,
   UpdateProjectInput,
 } from '@qa-flow-hub/shared';
-import { ConflictError, DuplicateResourceError, NotFoundError } from '../../errors';
+import {
+  ConflictError,
+  DuplicateResourceError,
+  NotFoundError,
+  ValidationError,
+} from '../../errors';
+import { OrganizationMembersRepository } from '../organizations/organization-members.repository';
 import { UsageLimitsService } from '../billing/usage-limits.service';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from './project-access.service';
@@ -23,6 +30,7 @@ export class ProjectsService {
     private readonly audit: AuditService,
     private readonly limits: UsageLimitsService,
     private readonly tenant: TenantContextService,
+    private readonly members: OrganizationMembersRepository,
   ) {}
 
   /**
@@ -98,9 +106,42 @@ export class ProjectsService {
       throw new ConflictError('Restore the project before editing it');
     }
 
+    // Only a change is checked: a lead who has since lost access must not
+    // block editing the other fields.
+    if (input.leadId !== undefined && input.leadId !== null && input.leadId !== existing.leadId) {
+      await this.assertLead(id, input.leadId);
+    }
+
+    // The body may carry one date only; the order is checked against the
+    // stored other one, as the schema can only see what was sent.
+    const plannedStartDate =
+      input.plannedStartDate === undefined
+        ? isoDay(existing.plannedStartDate)
+        : input.plannedStartDate;
+    const plannedDeliveryDate =
+      input.plannedDeliveryDate === undefined
+        ? isoDay(existing.plannedDeliveryDate)
+        : input.plannedDeliveryDate;
+    if (
+      plannedStartDate !== null &&
+      plannedDeliveryDate !== null &&
+      plannedStartDate > plannedDeliveryDate
+    ) {
+      throw new ValidationError(PROJECT_PLANNED_DATES_ORDER_MESSAGE, [
+        { path: 'plannedDeliveryDate', message: PROJECT_PLANNED_DATES_ORDER_MESSAGE },
+      ]);
+    }
+
     const updated = await this.projects.update(id, {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
+      ...(input.leadId === undefined ? {} : { leadId: input.leadId }),
+      ...(input.plannedStartDate === undefined
+        ? {}
+        : { plannedStartDate: toDate(input.plannedStartDate) }),
+      ...(input.plannedDeliveryDate === undefined
+        ? {}
+        : { plannedDeliveryDate: toDate(input.plannedDeliveryDate) }),
     });
     if (updated === null) {
       throw new NotFoundError('Project');
@@ -170,6 +211,27 @@ export class ProjectsService {
     return toProjectView(updated);
   }
 
+  /**
+   * The same rule as assigning work: an active member of this organization who
+   * can already see the project. Nothing is granted here.
+   */
+  private async assertLead(projectId: string, leadId: string): Promise<void> {
+    const membership = await this.members.findActiveMembership(
+      leadId,
+      this.tenant.requireOrganizationId(),
+    );
+    if (membership === null) {
+      throw new ValidationError('The lead is not a member of this organization', [
+        { path: 'leadId', message: 'The lead is not a member of this organization' },
+      ]);
+    }
+    if (!(await this.access.memberSees(projectId, leadId, membership.role))) {
+      throw new ValidationError('The lead has no access to this project', [
+        { path: 'leadId', message: 'The lead has no access to this project' },
+      ]);
+    }
+  }
+
   private async require(id: string): Promise<ProjectWithCreator> {
     const project = await this.projects.findByIdWithCreator(id);
     if (project === null) {
@@ -186,14 +248,31 @@ export class ProjectsService {
   }
 }
 
+function toDate(value: string | null): Date | null {
+  return value === null ? null : new Date(`${value}T00:00:00Z`);
+}
+
+function isoDay(value: Date | null): string | null {
+  return value === null ? null : value.toISOString().slice(0, 10);
+}
+
+function toPerson(person: ProjectCreatorView | null | undefined): ProjectCreatorView | null {
+  return person === undefined || person === null
+    ? null
+    : { id: person.id, fullName: person.fullName };
+}
+
 export function toProjectView(
-  project: Project & { createdBy?: ProjectCreatorView | null },
+  project: Project & {
+    createdBy?: ProjectCreatorView | null;
+    lead?: ProjectCreatorView | null;
+  },
 ): ProjectView {
   return {
-    createdBy:
-      project.createdBy === undefined || project.createdBy === null
-        ? null
-        : { id: project.createdBy.id, fullName: project.createdBy.fullName },
+    createdBy: toPerson(project.createdBy),
+    lead: toPerson(project.lead),
+    plannedStartDate: isoDay(project.plannedStartDate),
+    plannedDeliveryDate: isoDay(project.plannedDeliveryDate),
     id: project.id,
     name: project.name,
     key: project.key,

@@ -363,6 +363,7 @@ model User {
   createdApiKeys         ApiKey[]                    @relation("ApiKeyCreatedBy")
   createdReleases        Release[]                   @relation("ReleaseCreatedBy")
   createdProjects        Project[]                   @relation("ProjectCreatedBy")
+  ledProjects            Project[]                   @relation("ProjectLead")
   assignedWorkItems      WorkItem[]                  @relation("WorkItemAssignee")
   reportedWorkItems      WorkItem[]                  @relation("WorkItemReporter")
   revokedApiKeys         ApiKey[]                    @relation("ApiKeyRevokedBy")
@@ -654,6 +655,16 @@ model Project {
   createdById String?
   createdBy   User?   @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  /// The member responsible for the project, distinct from its creator. Must
+  /// be able to see the project when named; null when nobody was named.
+  leadId String?
+  lead   User?   @relation("ProjectLead", fields: [leadId], references: [id], onDelete: SetNull)
+
+  /// Planned calendar days, without time or time zone. Null when not planned;
+  /// a CHECK constraint keeps start <= delivery when both are set.
+  plannedStartDate    DateTime? @db.Date
+  plannedDeliveryDate DateTime? @db.Date
+
   /// Monotonic counters for human-readable keys. Incremented inside the same
   /// transaction that creates the entity, so keys never collide and never
   /// reuse a number after a deletion.
@@ -714,6 +725,7 @@ model Project {
   @@index([organizationId, status])
   @@index([organizationId, deletedAt])
   @@index([organizationId, createdById])
+  @@index([leadId])
   @@map("projects")
 }
 

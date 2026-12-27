@@ -230,4 +230,116 @@ describe('Project list filters', () => {
       (await get(`/api/v1/projects/${acme.projectId}/members`, globex.owner, globex)).statusCode,
     ).toBe(404);
   });
+
+  it('sets, validates and clears the lead and planned dates without touching access', async () => {
+    const { adminProjectId, legacyId, defaultKey } = await setup();
+    const tester = await acme.addMember('tester');
+    const outsider = await acme.addMember('viewer', 'outsider', { projectAccess: false });
+    const patch = (id: string, body: object, account: TestAccount = acme.owner, workspace = acme) =>
+      request('PATCH', `/api/v1/projects/${id}`, as(account, body, workspace));
+    type Planned = {
+      lead: { id: string; fullName: string } | null;
+      plannedStartDate: string | null;
+      plannedDeliveryDate: string | null;
+      createdBy: { id: string } | null;
+      createdAt: string;
+    };
+
+    // Projects that existed before planning show nothing invented.
+    expect(ok<Planned>(await get(`/api/v1/projects/${legacyId}`))).toMatchObject({
+      lead: null,
+      plannedStartDate: null,
+      plannedDeliveryDate: null,
+      createdBy: null,
+    });
+    const before = ok<Planned>(await get(`/api/v1/projects/${acme.projectId}`));
+    expect(before).toMatchObject({ lead: null, plannedStartDate: null, plannedDeliveryDate: null });
+
+    const planned = ok<Planned>(
+      await patch(acme.projectId, {
+        leadId: tester.userId,
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      }),
+    );
+    expect(planned).toMatchObject({
+      lead: { id: tester.userId },
+      plannedStartDate: '2026-03-01',
+      plannedDeliveryDate: '2026-03-31',
+      createdBy: { id: acme.owner.userId },
+      createdAt: before.createdAt,
+    });
+    // Stored as calendar days: the database holds exactly those days.
+    const [row] = await owner.$queryRaw<Array<{ start: string; delivery: string }>>`
+      SELECT "plannedStartDate"::text AS start, "plannedDeliveryDate"::text AS delivery
+      FROM "projects" WHERE "id" = ${acme.projectId}
+    `;
+    expect(row).toEqual({ start: '2026-03-01', delivery: '2026-03-31' });
+
+    // Same day is allowed; an inverted range is not, also against the stored start.
+    expect(
+      ok<Planned>(await patch(acme.projectId, { plannedDeliveryDate: '2026-03-01' }))
+        .plannedDeliveryDate,
+    ).toBe('2026-03-01');
+    for (const body of [
+      { plannedDeliveryDate: '2026-02-28' },
+      { plannedStartDate: '2026-04-02', plannedDeliveryDate: '2026-04-01' },
+      { plannedStartDate: '2026-02-30' },
+      { plannedStartDate: '2026-03-01T00:00:00.000Z' },
+    ]) {
+      expect((await patch(acme.projectId, body)).statusCode, JSON.stringify(body)).toBe(400);
+    }
+    await expect(
+      owner.$executeRaw`UPDATE "projects" SET "plannedStartDate" = '2026-05-01', "plannedDeliveryDate" = '2026-04-01' WHERE "id" = ${acme.projectId}`,
+    ).rejects.toThrow(/projects_planned_dates_order/);
+
+    // The lead must already see the project; naming one grants nothing.
+    expect((await patch(acme.projectId, { leadId: outsider.userId })).statusCode).toBe(400);
+    expect((await patch(adminProjectId, { leadId: tester.userId })).statusCode).toBe(400);
+    expect((await patch(acme.projectId, { leadId: globex.owner.userId })).statusCode).toBe(400);
+    type Member = { userId: string; hasAccess: boolean; effectiveRole: string | null };
+    const members = async (projectId: string) =>
+      ok<{ data: Member[] }>(await get(`/api/v1/projects/${projectId}/members?pageSize=100`)).data;
+    expect((await members(acme.projectId)).find((m) => m.userId === outsider.userId)).toMatchObject(
+      { hasAccess: false, effectiveRole: null },
+    );
+    expect((await members(adminProjectId)).find((m) => m.userId === tester.userId)).toMatchObject({
+      hasAccess: false,
+    });
+    expect((await members(acme.projectId)).find((m) => m.userId === tester.userId)).toMatchObject({
+      hasAccess: true,
+      effectiveRole: 'tester',
+    });
+
+    // Editing needs project.manage, and another organization sees nothing.
+    expect((await patch(acme.projectId, { plannedStartDate: null }, tester)).statusCode).toBe(403);
+    expect(
+      (await patch(acme.projectId, { plannedStartDate: null }, globex.owner, globex)).statusCode,
+    ).toBe(404);
+
+    const cleared = ok<Planned>(
+      await patch(acme.projectId, {
+        leadId: null,
+        plannedStartDate: null,
+        plannedDeliveryDate: null,
+      }),
+    );
+    expect(cleared).toMatchObject({
+      lead: null,
+      plannedStartDate: null,
+      plannedDeliveryDate: null,
+    });
+
+    const audit = await owner.auditLog.findMany({
+      where: { entityType: 'Project', entityId: acme.projectId, action: 'update' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audit.map((entry) => entry.changes)).toEqual([
+      { leadId: tester.userId, plannedStartDate: '2026-03-01', plannedDeliveryDate: '2026-03-31' },
+      { plannedDeliveryDate: '2026-03-01' },
+      { leadId: null, plannedStartDate: null, plannedDeliveryDate: null },
+    ]);
+    // The list filters are unaffected.
+    expect(await keysOf('status=active')).toEqual(['ADM', defaultKey].sort());
+  });
 });

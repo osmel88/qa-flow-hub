@@ -404,6 +404,7 @@ export const projectsApi = {
     } = {},
   ) => apiFetch<Paginated<ProjectView>>(`/projects${query({ ...params, pageSize: 100 })}`),
   creators: () => apiFetch<ProjectCreatorView[]>('/projects/creators'),
+  get: (id: string) => apiFetch<ProjectView>(`/projects/${id}`),
   create: (body: CreateProjectInput) =>
     apiFetch<ProjectView>('/projects', { method: 'POST', body }),
   update: (id: string, body: UpdateProjectInput) =>

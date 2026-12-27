@@ -273,6 +273,13 @@ archived projects are read-only; every change is an audited `role_change`.
   neither reveals a hidden project or its author. A project whose creator was
   never recorded (older than the column and absent from the audit trail) has
   `createdBy: null` and never matches a creator filter.
+- The project summary (`/projects/:id` in the Web) adds no endpoint or
+  permission: it reads `GET /projects/:id` (same 404 for a hidden or foreign
+  project) and, only with `members.read` in that project, the project access
+  list, showing the members with `hasAccess` and their `effectiveRole`. Its
+  shortcuts open the existing Project access and Work items screens (the latter
+  only with `work_items.write`, which assigning a task already needs); those
+  screens and the API keep enforcing every change.
 - Overrides can only be set for a member who can see the project (409
   otherwise), and work (defects, run cases) can only be assigned to such a
   member (400), so a notification never names a project to a person who cannot

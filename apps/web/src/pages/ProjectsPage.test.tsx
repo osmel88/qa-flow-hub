@@ -268,6 +268,10 @@ describe('project list filters', () => {
     renderScreen(<ProjectsPage />);
     expect(await screen.findByRole('cell', { name: 'Ana Owner' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Not recorded' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Web shop' })).toHaveAttribute(
+      'href',
+      '/projects/proj_1',
+    );
   });
 
   it('applies each filter alone, then all three together, and clears them', async () => {

@@ -119,7 +119,7 @@ describe('Project list filters', () => {
     });
     ok(await post(`/api/v1/projects/${legacy.id}/archive`, {}));
     const defaultKey = ok<{ key: string }>(await get(`/api/v1/projects/${acme.projectId}`)).key;
-    return { admin, defaultKey };
+    return { admin, defaultKey, adminProjectId: adminProject.id, legacyId: legacy.id };
   };
 
   const march = 'createdFrom=2026-03-01T00:00:00.000Z&createdTo=2026-03-31T23:59:59.999Z';
@@ -195,5 +195,39 @@ describe('Project list filters', () => {
         (creator) => creator.id,
       ),
     ).toEqual([globex.owner.userId]);
+  });
+  it('serves the project summary and its team only where both are visible', async () => {
+    const { admin, adminProjectId, legacyId } = await setup();
+    const tester = await acme.addMember('tester');
+
+    const summary = ok<{ createdBy: { id: string } | null }>(
+      await get(`/api/v1/projects/${acme.projectId}`),
+    );
+    expect(summary.createdBy?.id).toBe(acme.owner.userId);
+    expect(
+      ok<{ createdBy: unknown }>(await get(`/api/v1/projects/${legacyId}`)).createdBy,
+    ).toBeNull();
+
+    type Member = { userId: string; hasAccess: boolean; effectiveRole: string | null };
+    const team = ok<{ data: Member[] }>(
+      await get(`/api/v1/projects/${acme.projectId}/members?pageSize=100`, tester),
+    ).data;
+    const roleOf = (userId: string) => team.find((member) => member.userId === userId);
+    expect(roleOf(tester.userId)).toMatchObject({ hasAccess: true, effectiveRole: 'tester' });
+    expect(roleOf(admin.userId)).toMatchObject({
+      hasAccess: true,
+      effectiveRole: 'organization_admin',
+    });
+
+    // A project hidden from the tester stays hidden, and so does its team.
+    expect((await get(`/api/v1/projects/${adminProjectId}`, tester)).statusCode).toBe(404);
+    expect((await get(`/api/v1/projects/${adminProjectId}/members`, tester)).statusCode).toBe(404);
+    // Another organization sees neither.
+    expect((await get(`/api/v1/projects/${acme.projectId}`, globex.owner, globex)).statusCode).toBe(
+      404,
+    );
+    expect(
+      (await get(`/api/v1/projects/${acme.projectId}/members`, globex.owner, globex)).statusCode,
+    ).toBe(404);
   });
 });

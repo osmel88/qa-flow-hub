@@ -8,7 +8,7 @@ import type { OrganizationSummary, ProjectView } from '@qa-flow-hub/shared';
 import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/auth-context';
 import { hasCapability } from '../auth/capabilities';
 import { useProject } from '../project/project-context';
@@ -369,7 +369,7 @@ function ProjectRow({
           </div>
         ) : (
           <>
-            {project.name}
+            <Link to={`/projects/${project.id}`}>{project.name}</Link>
             {project.description !== null && <p className="muted">{project.description}</p>}
           </>
         )}

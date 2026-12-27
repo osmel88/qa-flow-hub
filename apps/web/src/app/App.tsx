@@ -47,6 +47,7 @@ import { ProjectAccessPage } from '../pages/ProjectAccessPage';
 import { OrganizationsPage } from '../pages/OrganizationsPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { ProjectsPage } from '../pages/ProjectsPage';
+import { ProjectSummaryPage } from '../pages/ProjectSummaryPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { RequirementsPage } from '../pages/RequirementsPage';
 import { RequirementDetailPage } from '../pages/RequirementDetailPage';
@@ -89,6 +90,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/dashboard', element: <DashboardPage /> },
           { path: '/projects', element: <ProjectsPage /> },
+          { path: '/projects/:projectId', element: <ProjectSummaryPage /> },
           { path: '/requirements', element: <RequirementsPage /> },
           { path: '/requirements/:requirementId', element: <RequirementDetailPage /> },
           { path: '/backlog', element: <BacklogPage /> },

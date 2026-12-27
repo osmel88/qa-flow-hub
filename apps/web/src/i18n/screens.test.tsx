@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { humanize } from '../components/status';
@@ -20,11 +20,13 @@ const project = {
   status: 'active',
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
+  createdBy: null,
 };
 
 vi.mock('../api/endpoints', () => ({
   projectsApi: {
     list: () => Promise.resolve({ data: [project], page: 1, pageSize: 20, total: 1 }),
+    creators: () => Promise.resolve([]),
     create: vi.fn(),
     archive: vi.fn(),
     restore: vi.fn(),
@@ -83,11 +85,16 @@ describe('translated product screens', () => {
 
     expect(await screen.findByText('Web shop')).toBeInTheDocument();
     expect(screen.getByText('WEB')).toBeInTheDocument();
-    for (const header of ['Clave', 'Nombre', 'Estado', 'Acciones']) {
+    for (const header of ['Clave', 'Nombre', 'Estado', 'Creado por', 'Creado', 'Acciones']) {
       expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
     }
     expect(screen.getByRole('button', { name: 'Archivar' })).toBeInTheDocument();
-    expect(screen.getByText('activo')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('activo')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'No registrado' })).toBeInTheDocument();
+    for (const label of ['Estado del proyecto', 'Creado desde', 'Creado hasta']) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeDisabled();
     expect(screen.queryByText('Create project')).toBeNull();
     expect(screen.queryByText('active')).toBeNull();
   });

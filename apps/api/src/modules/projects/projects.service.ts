@@ -4,6 +4,7 @@ import {
   CreateProjectInput,
   ListProjectsQuery,
   Paginated,
+  ProjectCreatorView,
   ProjectView,
   UpdateProjectInput,
 } from '@qa-flow-hub/shared';
@@ -11,7 +12,8 @@ import { ConflictError, DuplicateResourceError, NotFoundError } from '../../erro
 import { UsageLimitsService } from '../billing/usage-limits.service';
 import { AuditService } from '../audit/audit.service';
 import { ProjectAccessService } from './project-access.service';
-import { ProjectsRepository } from './projects.repository';
+import { TenantContextService } from '../../database/tenant-context.service';
+import { ProjectWithCreator, ProjectsRepository } from './projects.repository';
 
 @Injectable()
 export class ProjectsService {
@@ -20,6 +22,7 @@ export class ProjectsService {
     private readonly access: ProjectAccessService,
     private readonly audit: AuditService,
     private readonly limits: UsageLimitsService,
+    private readonly tenant: TenantContextService,
   ) {}
 
   /**
@@ -41,6 +44,7 @@ export class ProjectsService {
         {
           name: input.name,
           key: input.key,
+          createdById: this.tenant.userId ?? null,
           ...(input.description === undefined ? {} : { description: input.description }),
         },
         tx,
@@ -68,8 +72,17 @@ export class ProjectsService {
       ...(visible === null ? {} : { ids: visible }),
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.search === undefined ? {} : { search: query.search }),
+      ...(query.createdById === undefined ? {} : { createdById: query.createdById }),
+      ...(query.createdFrom === undefined ? {} : { createdFrom: new Date(query.createdFrom) }),
+      ...(query.createdTo === undefined ? {} : { createdTo: new Date(query.createdTo) }),
     });
     return { data: page.data.map(toProjectView), meta: page.meta };
+  }
+
+  /** Who created the projects the caller can see, for the list filter. */
+  async creators(): Promise<ProjectCreatorView[]> {
+    const visible = await this.access.visibleProjectIds();
+    return this.projects.creators(visible ?? undefined);
   }
 
   async get(id: string): Promise<ProjectView> {
@@ -157,8 +170,8 @@ export class ProjectsService {
     return toProjectView(updated);
   }
 
-  private async require(id: string): Promise<Project> {
-    const project = await this.projects.findById(id);
+  private async require(id: string): Promise<ProjectWithCreator> {
+    const project = await this.projects.findByIdWithCreator(id);
     if (project === null) {
       // The repository already filtered by organization, so another tenant's
       // project reaches this line as a plain 404. Not found and not yours are
@@ -173,8 +186,14 @@ export class ProjectsService {
   }
 }
 
-export function toProjectView(project: Project): ProjectView {
+export function toProjectView(
+  project: Project & { createdBy?: ProjectCreatorView | null },
+): ProjectView {
   return {
+    createdBy:
+      project.createdBy === undefined || project.createdBy === null
+        ? null
+        : { id: project.createdBy.id, fullName: project.createdBy.fullName },
     id: project.id,
     name: project.name,
     key: project.key,

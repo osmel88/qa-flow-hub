@@ -1,6 +1,11 @@
-import { createProjectSchema, projectKeySchema, updateProjectSchema } from '@qa-flow-hub/shared';
+import {
+  PROJECT_STATUSES,
+  createProjectSchema,
+  projectKeySchema,
+  updateProjectSchema,
+} from '@qa-flow-hub/shared';
 import type { OrganizationSummary, ProjectView } from '@qa-flow-hub/shared';
-import { Badge, Button, DataState, TextAreaField, TextField } from '@qa-flow-hub/ui';
+import { Badge, Button, DataState, SelectField, TextAreaField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +19,7 @@ import { PlanLimitAlert } from '../components/PlanLimitAlert';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
 import { t } from '../i18n/i18n';
+import { formatDateTime } from '../i18n/format';
 
 /**
  * The API's own schema decides, so the form and the server cannot disagree.
@@ -34,6 +40,54 @@ export function projectNameError(name: string): string | undefined {
     : t('validation.projectName');
 }
 
+type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export interface ProjectListFilters {
+  status: '' | ProjectStatus;
+  createdById: string;
+  /** Local calendar days, `YYYY-MM-DD`, as the date inputs give them. */
+  createdFrom: string;
+  createdTo: string;
+}
+
+export const NO_PROJECT_FILTERS: ProjectListFilters = {
+  status: '',
+  createdById: '',
+  createdFrom: '',
+  createdTo: '',
+};
+
+export function projectDateRangeInvalid(filters: ProjectListFilters): boolean {
+  return (
+    filters.createdFrom !== '' &&
+    filters.createdTo !== '' &&
+    filters.createdFrom > filters.createdTo
+  );
+}
+
+/**
+ * The query the API receives. Both days are inclusive: "from" starts at the
+ * first millisecond of that local day and "to" ends at its last one, sent as
+ * instants so the API needs no knowledge of the member's time zone.
+ */
+export function projectListParams(filters: ProjectListFilters): {
+  status?: ProjectStatus;
+  createdById?: string;
+  createdFrom?: string;
+  createdTo?: string;
+} {
+  return {
+    ...(filters.status === '' ? {} : { status: filters.status }),
+    ...(filters.createdById === '' ? {} : { createdById: filters.createdById }),
+    ...(filters.createdFrom === ''
+      ? {}
+      : { createdFrom: new Date(`${filters.createdFrom}T00:00:00.000`).toISOString() }),
+    ...(filters.createdTo === ''
+      ? {}
+      : { createdTo: new Date(`${filters.createdTo}T23:59:59.999`).toISOString() }),
+  };
+}
+
 export function canCreateProjects(organization: OrganizationSummary | null | undefined): boolean {
   return hasCapability(organization, 'createProjects');
 }
@@ -45,14 +99,23 @@ export function ProjectsPage(): React.JSX.Element {
   const [key, setKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const allowed = canCreateProjects(activeOrganization);
+  const [filters, setFilters] = useState<ProjectListFilters>(NO_PROJECT_FILTERS);
+  const rangeInvalid = projectDateRangeInvalid(filters);
+  const params = projectListParams(filters);
+  const filtered = Object.keys(params).length > 0;
 
   const {
     data,
     isPending,
     error: loadError,
   } = useQuery({
-    queryKey: ['projects-page'],
-    queryFn: () => projectsApi.list(),
+    queryKey: ['projects-page', params],
+    queryFn: () => projectsApi.list(params),
+    enabled: !rangeInvalid,
+  });
+  const creators = useQuery({
+    queryKey: ['projects-page', 'creators'],
+    queryFn: () => projectsApi.creators(),
   });
 
   const invalidate = async () => {
@@ -139,28 +202,89 @@ export function ProjectsPage(): React.JSX.Element {
 
       <p className="muted">{t('projects.noDeleteExplanation')}</p>
 
+      <section className="card" aria-labelledby="project-filters">
+        <h2 id="project-filters">{t('projects.filters')}</h2>
+        <div className="grid-2">
+          <SelectField
+            label={t('projects.filterStatus')}
+            value={filters.status}
+            onChange={(event) =>
+              setFilters({ ...filters, status: event.target.value as ProjectListFilters['status'] })
+            }
+            options={[
+              { value: '', label: t('projects.allStatuses') },
+              ...PROJECT_STATUSES.map((status) => ({ value: status, label: humanize(status) })),
+            ]}
+          />
+          <SelectField
+            label={t('projects.createdBy')}
+            value={filters.createdById}
+            onChange={(event) => setFilters({ ...filters, createdById: event.target.value })}
+            options={[
+              { value: '', label: t('projects.anyCreator') },
+              ...(creators.data ?? []).map((creator) => ({
+                value: creator.id,
+                label: creator.fullName,
+              })),
+            ]}
+          />
+          <TextField
+            type="date"
+            label={t('projects.createdFrom')}
+            value={filters.createdFrom}
+            max={filters.createdTo === '' ? undefined : filters.createdTo}
+            onChange={(event) => setFilters({ ...filters, createdFrom: event.target.value })}
+          />
+          <TextField
+            type="date"
+            label={t('projects.createdTo')}
+            value={filters.createdTo}
+            min={filters.createdFrom === '' ? undefined : filters.createdFrom}
+            error={rangeInvalid ? t('projects.dateRangeInvalid') : undefined}
+            onChange={(event) => setFilters({ ...filters, createdTo: event.target.value })}
+          />
+        </div>
+        <Button
+          variant="secondary"
+          disabled={!filtered && !rangeInvalid}
+          onClick={() => setFilters(NO_PROJECT_FILTERS)}
+        >
+          {t('projects.clearFilters')}
+        </Button>
+      </section>
+
       <DataState
-        isPending={isPending}
+        isPending={isPending && !rangeInvalid}
         error={loadError}
-        isEmpty={(data?.data.length ?? 0) === 0}
-        emptyMessage={t('projects.noProjectsYetCreateThe')}
+        isEmpty={rangeInvalid || (data?.data.length ?? 0) === 0}
+        emptyMessage={
+          filtered || rangeInvalid
+            ? t('projects.noProjectsMatchFilters')
+            : t('projects.noProjectsYetCreateThe')
+        }
       >
-        <table className="table card">
-          <caption className="visually-hidden">{t('projects.projectsInThisOrganization')}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t('projects.key')}</th>
-              <th scope="col">{t('projects.name')}</th>
-              <th scope="col">{t('projects.status')}</th>
-              <th scope="col">{t('projects.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.data.map((project) => (
-              <ProjectRow key={project.id} project={project} onChanged={invalidate} />
-            ))}
-          </tbody>
-        </table>
+        <div className="table-scroll-x">
+          <table className="table card">
+            <caption className="visually-hidden">
+              {t('projects.projectsInThisOrganization')}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{t('projects.key')}</th>
+                <th scope="col">{t('projects.name')}</th>
+                <th scope="col">{t('projects.status')}</th>
+                <th scope="col">{t('projects.createdBy')}</th>
+                <th scope="col">{t('projects.createdAt')}</th>
+                <th scope="col">{t('projects.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.data.map((project) => (
+                <ProjectRow key={project.id} project={project} onChanged={invalidate} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       </DataState>
     </>
   );
@@ -258,6 +382,14 @@ function ProjectRow({
       <td>
         <Badge tone={toneFor(project.status)}>{humanize(project.status)}</Badge>
       </td>
+      <td>
+        {project.createdBy === null ? (
+          <span className="muted">{t('projects.creatorUnknown')}</span>
+        ) : (
+          project.createdBy.fullName
+        )}
+      </td>
+      <td>{formatDateTime(project.createdAt)}</td>
       <td>
         <div className="row-actions">
           {editing ? (

@@ -5,9 +5,19 @@ import { PrismaService, PrismaTransaction } from '../../database/prisma.service'
 import { TenantAwareRepository } from '../../database/tenant-aware.repository';
 import { TenantContextService } from '../../database/tenant-context.service';
 
+const withCreator = {
+  createdBy: { select: { id: true, fullName: true } },
+} satisfies Prisma.ProjectInclude;
+
+export type ProjectWithCreator = Prisma.ProjectGetPayload<{ include: typeof withCreator }>;
+
 export interface ProjectFilters {
   status?: ProjectStatus;
   search?: string;
+  createdById?: string;
+  /** Inclusive bounds on `createdAt`. */
+  createdFrom?: Date;
+  createdTo?: Date;
   /** Restricts the list to these projects; absent means every project of the organization. */
   ids?: readonly string[];
 }
@@ -29,14 +39,27 @@ export class ProjectsRepository extends TenantAwareRepository {
     return this.prisma.project.findFirst({ where: this.active({ id }) });
   }
 
+  async findByIdWithCreator(id: string): Promise<ProjectWithCreator | null> {
+    return this.prisma.project.findFirst({ where: this.active({ id }), include: withCreator });
+  }
+
   async findByKey(key: string): Promise<Project | null> {
     return this.prisma.project.findFirst({ where: this.active({ key }) });
   }
 
-  async list(query: PaginationQuery, filters: ProjectFilters = {}): Promise<Paginated<Project>> {
+  async list(
+    query: PaginationQuery,
+    filters: ProjectFilters = {},
+  ): Promise<Paginated<ProjectWithCreator>> {
+    const createdAt: Prisma.DateTimeFilter = {
+      ...(filters.createdFrom === undefined ? {} : { gte: filters.createdFrom }),
+      ...(filters.createdTo === undefined ? {} : { lte: filters.createdTo }),
+    };
     const where: Prisma.ProjectWhereInput = this.active({
       ...(filters.ids === undefined ? {} : { id: { in: [...filters.ids] } }),
       ...(filters.status === undefined ? {} : { status: filters.status }),
+      ...(filters.createdById === undefined ? {} : { createdById: filters.createdById }),
+      ...(Object.keys(createdAt).length === 0 ? {} : { createdAt }),
       ...(filters.search === undefined
         ? {}
         : {
@@ -48,7 +71,12 @@ export class ProjectsRepository extends TenantAwareRepository {
     });
 
     const [data, total] = await Promise.all([
-      this.prisma.project.findMany({ where, orderBy: { createdAt: 'desc' }, ...this.page(query) }),
+      this.prisma.project.findMany({
+        where,
+        include: withCreator,
+        orderBy: { createdAt: 'desc' },
+        ...this.page(query),
+      }),
       this.prisma.project.count({ where }),
     ]);
 
@@ -58,9 +86,27 @@ export class ProjectsRepository extends TenantAwareRepository {
   async create(
     data: Omit<Prisma.ProjectUncheckedCreateInput, 'organizationId'>,
     tx?: PrismaTransaction,
-  ): Promise<Project> {
+  ): Promise<ProjectWithCreator> {
     const client = tx ?? this.prisma;
-    return client.project.create({ data: { ...data, organizationId: this.organizationId } });
+    return client.project.create({
+      data: { ...data, organizationId: this.organizationId },
+      include: withCreator,
+    });
+  }
+
+  /** Distinct recorded creators of the given projects (every project when absent), by name. */
+  async creators(ids?: readonly string[]): Promise<Array<{ id: string; fullName: string }>> {
+    const rows = await this.prisma.project.findMany({
+      where: this.active({
+        createdById: { not: null },
+        ...(ids === undefined ? {} : { id: { in: [...ids] } }),
+      }),
+      distinct: ['createdById'],
+      select: withCreator,
+    });
+    return rows
+      .flatMap((row) => (row.createdBy === null ? [] : [row.createdBy]))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id));
   }
 
   /**
@@ -70,9 +116,9 @@ export class ProjectsRepository extends TenantAwareRepository {
    * of the statement. The count tells the service whether the row existed
    * *within this organization*.
    */
-  async update(id: string, data: Prisma.ProjectUpdateInput): Promise<Project | null> {
+  async update(id: string, data: Prisma.ProjectUpdateInput): Promise<ProjectWithCreator | null> {
     const { count } = await this.prisma.project.updateMany({ where: this.active({ id }), data });
-    return count === 0 ? null : this.findById(id);
+    return count === 0 ? null : this.findByIdWithCreator(id);
   }
 
   /** Soft delete: history and audit entries keep pointing at a real row. */

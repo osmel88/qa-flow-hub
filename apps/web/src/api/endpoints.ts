@@ -204,6 +204,7 @@ import type {
   OrganizationSummary,
   Paginated,
   ProjectMemberView,
+  ProjectCreatorView,
   ProjectView,
   RegisterInput,
   RecordResultInput,
@@ -393,8 +394,16 @@ export const organizationsApi = {
 };
 
 export const projectsApi = {
-  list: (params: { status?: string; search?: string } = {}) =>
-    apiFetch<Paginated<ProjectView>>(`/projects${query({ ...params, pageSize: 100 })}`),
+  list: (
+    params: {
+      status?: string;
+      search?: string;
+      createdById?: string;
+      createdFrom?: string;
+      createdTo?: string;
+    } = {},
+  ) => apiFetch<Paginated<ProjectView>>(`/projects${query({ ...params, pageSize: 100 })}`),
+  creators: () => apiFetch<ProjectCreatorView[]>('/projects/creators'),
   create: (body: CreateProjectInput) =>
     apiFetch<ProjectView>('/projects', { method: 'POST', body }),
   update: (id: string, body: UpdateProjectInput) =>

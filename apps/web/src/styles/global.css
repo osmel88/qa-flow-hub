@@ -703,6 +703,13 @@ body {
   max-height: 18rem;
 }
 
+/* Scrolls sideways inside its column instead of widening the page: with
+   `contain: inline-size` the table's width no longer sizes the layout. */
+.table-scroll-x {
+  overflow-x: auto;
+  contain: inline-size;
+}
+
 .trend-chart {
   margin: 0;
 }

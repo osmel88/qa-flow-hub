@@ -147,6 +147,7 @@ async function seedProject(
       organizationId,
       name,
       key,
+      createdById: ownerId,
       description: `${name} — fictional seed data`,
       requirementCounter: 2,
       testCaseCounter: 2,

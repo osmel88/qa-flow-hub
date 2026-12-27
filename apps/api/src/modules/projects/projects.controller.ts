@@ -44,6 +44,13 @@ export class ProjectsController {
     return this.projects.list(query);
   }
 
+  /** Same visibility as the list: only creators of projects the caller can see. */
+  @Get('creators')
+  @ApiOperation({ summary: 'People who created the projects visible to the caller' })
+  creators() {
+    return this.projects.creators();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Project detail' })
   get(@Param('id') id: string) {

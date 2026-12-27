@@ -1,14 +1,21 @@
 import { organizationCapabilities } from '@qa-flow-hub/shared';
 import { PROJECT_KEY_RULE } from '@qa-flow-hub/shared';
 import type { ProjectView } from '@qa-flow-hub/shared';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/http-client';
 import { LOCALE_STORAGE_KEY } from '../i18n/locales';
 import { renderScreen } from '../test/render';
-import { ProjectsPage, canCreateProjects, projectKeyError } from './ProjectsPage';
+import {
+  NO_PROJECT_FILTERS,
+  ProjectsPage,
+  canCreateProjects,
+  projectKeyError,
+  projectListParams,
+} from './ProjectsPage';
 
+const list = vi.fn();
 const create = vi.fn();
 const update = vi.fn();
 const archive = vi.fn();
@@ -28,17 +35,29 @@ const webProject: ProjectView = {
   archivedAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
+  createdBy: { id: 'user_ana', fullName: 'Ana Owner' },
+};
+
+const legacyProject: ProjectView = {
+  ...webProject,
+  id: 'proj_2',
+  key: 'OLD',
+  name: 'Legacy',
+  createdBy: null,
 };
 
 vi.mock('../api/endpoints', () => ({
   projectsApi: {
-    list: () =>
-      Promise.resolve({
+    list: (...args: unknown[]) => {
+      list(...args);
+      return Promise.resolve({
         data: state.projects,
         page: 1,
         pageSize: 20,
         total: state.projects.length,
-      }),
+      });
+    },
+    creators: () => Promise.resolve([{ id: 'user_ana', fullName: 'Ana Owner' }]),
     create: (...args: unknown[]) => create(...args),
     update: (...args: unknown[]) => update(...args),
     archive: (...args: unknown[]) => archive(...args),
@@ -72,7 +91,7 @@ beforeEach(() => {
   state.role = 'organization_owner';
   state.projects = [];
   state.canManage = true;
-  for (const mock of [create, update, archive, restore]) mock.mockReset();
+  for (const mock of [list, create, update, archive, restore]) mock.mockReset();
 });
 
 afterEach(() => {
@@ -221,5 +240,101 @@ describe('project actions', () => {
     expect(await screen.findByRole('button', { name: 'Open WEB' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit WEB' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+  });
+});
+
+describe('project list filters', () => {
+  const lastParams = () => list.mock.calls.at(-1)?.[0] as Record<string, string>;
+
+  it('sends no filter by default and both local days as inclusive instants', () => {
+    expect(projectListParams(NO_PROJECT_FILTERS)).toEqual({});
+    expect(
+      projectListParams({
+        status: 'archived',
+        createdById: 'user_ana',
+        createdFrom: '2026-03-01',
+        createdTo: '2026-03-31',
+      }),
+    ).toEqual({
+      status: 'archived',
+      createdById: 'user_ana',
+      createdFrom: new Date(2026, 2, 1, 0, 0, 0, 0).toISOString(),
+      createdTo: new Date(2026, 2, 31, 23, 59, 59, 999).toISOString(),
+    });
+  });
+
+  it('shows the recorded creator, or that it was not recorded', async () => {
+    state.projects = [webProject, legacyProject];
+    renderScreen(<ProjectsPage />);
+    expect(await screen.findByRole('cell', { name: 'Ana Owner' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Not recorded' })).toBeInTheDocument();
+  });
+
+  it('applies each filter alone, then all three together, and clears them', async () => {
+    const user = userEvent.setup();
+    state.projects = [webProject];
+    renderScreen(<ProjectsPage />);
+    await screen.findByRole('option', { name: 'Ana Owner' });
+    expect(lastParams()).toEqual({});
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    expect(clear).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText('Project status'), 'archived');
+    await waitFor(() => expect(lastParams()).toEqual({ status: 'archived' }));
+    await user.click(clear);
+    await waitFor(() => expect(lastParams()).toEqual({}));
+
+    await user.selectOptions(screen.getByLabelText('Created by'), 'user_ana');
+    await waitFor(() => expect(lastParams()).toEqual({ createdById: 'user_ana' }));
+    await user.click(clear);
+
+    fireEvent.change(screen.getByLabelText('Created from'), { target: { value: '2026-03-01' } });
+    await waitFor(() =>
+      expect(lastParams()).toEqual({ createdFrom: new Date(2026, 2, 1).toISOString() }),
+    );
+    await user.click(clear);
+
+    fireEvent.change(screen.getByLabelText('Created to'), { target: { value: '2026-03-31' } });
+    await waitFor(() =>
+      expect(lastParams()).toEqual({
+        createdTo: new Date(2026, 2, 31, 23, 59, 59, 999).toISOString(),
+      }),
+    );
+
+    await user.selectOptions(screen.getByLabelText('Project status'), 'active');
+    await user.selectOptions(screen.getByLabelText('Created by'), 'user_ana');
+    fireEvent.change(screen.getByLabelText('Created from'), { target: { value: '2026-03-01' } });
+    await waitFor(() =>
+      expect(lastParams()).toEqual({
+        status: 'active',
+        createdById: 'user_ana',
+        createdFrom: new Date(2026, 2, 1).toISOString(),
+        createdTo: new Date(2026, 2, 31, 23, 59, 59, 999).toISOString(),
+      }),
+    );
+
+    await user.click(clear);
+    await waitFor(() => expect(lastParams()).toEqual({}));
+    expect(screen.getByLabelText('Project status')).toHaveValue('');
+    expect(screen.getByLabelText('Created by')).toHaveValue('');
+    expect(screen.getByLabelText('Created from')).toHaveValue('');
+    expect(screen.getByLabelText('Created to')).toHaveValue('');
+  });
+
+  it('does not query an inverted range and says why, in Spanish too', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    renderScreen(<ProjectsPage />);
+    await screen.findByRole('option', { name: 'Ana Owner' });
+    const calls = list.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Creado desde'), { target: { value: '2026-03-31' } });
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(calls));
+    const afterFrom = list.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Creado hasta'), { target: { value: '2026-03-01' } });
+    expect(
+      await screen.findByText('La fecha inicial no puede ser posterior a la final.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ningún proyecto coincide con estos filtros.')).toBeInTheDocument();
+    expect(list.mock.calls.length).toBe(afterFrom);
+    expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeEnabled();
   });
 });

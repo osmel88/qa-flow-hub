@@ -362,6 +362,7 @@ model User {
   importJobs             ImportJob[]
   createdApiKeys         ApiKey[]                    @relation("ApiKeyCreatedBy")
   createdReleases        Release[]                   @relation("ReleaseCreatedBy")
+  createdProjects        Project[]                   @relation("ProjectCreatedBy")
   assignedWorkItems      WorkItem[]                  @relation("WorkItemAssignee")
   reportedWorkItems      WorkItem[]                  @relation("WorkItemReporter")
   revokedApiKeys         ApiKey[]                    @relation("ApiKeyRevokedBy")
@@ -648,6 +649,11 @@ model Project {
   description String?
   status      ProjectStatus @default(active)
 
+  /// Who created the project. Null when it was never recorded: projects older
+  /// than the column whose creation is not in the audit trail stay unknown.
+  createdById String?
+  createdBy   User?   @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
   /// Monotonic counters for human-readable keys. Incremented inside the same
   /// transaction that creates the entity, so keys never collide and never
   /// reuse a number after a deletion.
@@ -707,6 +713,7 @@ model Project {
   @@unique([organizationId, key])
   @@index([organizationId, status])
   @@index([organizationId, deletedAt])
+  @@index([organizationId, createdById])
   @@map("projects")
 }
 

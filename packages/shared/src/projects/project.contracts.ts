@@ -47,10 +47,27 @@ export const updateProjectSchema = z
   });
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
-export const listProjectsQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(PROJECT_STATUSES).optional(),
-  search: z.string().trim().min(1).max(120).optional(),
-});
+/**
+ * Filters combine with AND. `createdFrom` and `createdTo` are instants with an
+ * offset and both bounds are inclusive; the web sends the start and the end of
+ * the chosen local days. `createdById` matches the recorded creator only, so a
+ * project whose creator is unknown never matches it.
+ */
+export const listProjectsQuerySchema = paginationQuerySchema
+  .extend({
+    status: z.enum(PROJECT_STATUSES).optional(),
+    search: z.string().trim().min(1).max(120).optional(),
+    createdById: z.string().trim().min(1).max(64).optional(),
+    createdFrom: z.string().datetime({ offset: true }).optional(),
+    createdTo: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (query) =>
+      query.createdFrom === undefined ||
+      query.createdTo === undefined ||
+      Date.parse(query.createdFrom) <= Date.parse(query.createdTo),
+    { message: 'createdFrom must not be after createdTo', path: ['createdTo'] },
+  );
 export type ListProjectsQuery = z.infer<typeof listProjectsQuerySchema>;
 
 /**
@@ -94,6 +111,12 @@ export interface ProjectMemberView {
   grantedAt: string | null;
 }
 
+/** The member who created a project, as shown in the project list. */
+export interface ProjectCreatorView {
+  id: string;
+  fullName: string;
+}
+
 export interface ProjectView {
   id: string;
   name: string;
@@ -101,6 +124,11 @@ export interface ProjectView {
   description: string | null;
   status: (typeof PROJECT_STATUSES)[number];
   archivedAt: string | null;
+  /**
+   * Who created the project. `null` when it was never recorded: projects older
+   * than the field whose creation is not in the audit trail stay unknown.
+   */
+  createdBy: ProjectCreatorView | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -267,6 +267,12 @@ archived projects are read-only; every change is an audited `role_change`.
   `GET /projects/:id` and every entity route return the same 404; lists that
   take a `projectId` return the same empty page; dashboards neither name nor
   count it. Archived projects follow the same rule.
+- The project list filters (`status`, `createdById`, inclusive
+  `createdFrom`/`createdTo`) only narrow the projects the caller already sees,
+  and `GET /projects/creators` names only the creators of those projects, so
+  neither reveals a hidden project or its author. A project whose creator was
+  never recorded (older than the column and absent from the audit trail) has
+  `createdBy: null` and never matches a creator filter.
 - Overrides can only be set for a member who can see the project (409
   otherwise), and work (defects, run cases) can only be assigned to such a
   member (400), so a notification never names a project to a person who cannot

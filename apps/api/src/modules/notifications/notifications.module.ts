@@ -3,6 +3,7 @@ import { IntegrationsModule } from '../../integrations/integrations.module';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationOutboxWorker } from './notification-outbox.worker';
 import { NotificationsController } from './notifications.controller';
+import { EmailSendQuotaRepository } from './email-send-quota.repository';
 import { NotificationsRepository } from './notifications.repository';
 import { NotificationsService } from './notifications.service';
 
@@ -15,7 +16,12 @@ import { NotificationsService } from './notifications.service';
 @Module({
   imports: [IntegrationsModule, AuditModule],
   controllers: [NotificationsController],
-  providers: [NotificationsRepository, NotificationsService, NotificationOutboxWorker],
+  providers: [
+    NotificationsRepository,
+    EmailSendQuotaRepository,
+    NotificationsService,
+    NotificationOutboxWorker,
+  ],
   exports: [NotificationsService, NotificationOutboxWorker],
 })
 export class NotificationsModule {}

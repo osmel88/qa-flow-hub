@@ -58,3 +58,4 @@ Date: YYYY-MM-DD
 | [0030](0030-operational-quality-alerts.md)                | Operational quality alerts scanned after each history pass   | accepted                  |
 | [0031](0031-measured-performance-and-operable-workers.md) | Measured performance budgets and operable background workers | accepted                  |
 | [0032](0032-brevo-email-adapter-blocked.md)               | Brevo email adapter prepared, blocked until a daily limit    | accepted                  |
+| [0033](0033-persistent-email-send-quota.md)               | Persistent, account-wide email send quota                    | accepted                  |

@@ -129,6 +129,24 @@ export class NotificationsRepository {
     });
   }
 
+  /**
+   * Postpones an attempt that was never made (the send quota said no): the
+   * status and the attempt count stay, so no retry is burnt, and the lease
+   * keeps every worker away until `until`.
+   */
+  markDeferred(
+    id: string,
+    provider: string,
+    reason: string,
+    until: Date,
+    nextAttemptAt: Date | null,
+  ): Promise<Notification> {
+    return this.prisma.notification.update({
+      where: { id },
+      data: { provider, failureReason: reason, leaseUntil: until, nextAttemptAt },
+    });
+  }
+
   markSkipped(id: string, skipReason: string): Promise<Notification> {
     return this.prisma.notification.update({
       where: { id },

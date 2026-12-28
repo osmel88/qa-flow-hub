@@ -465,7 +465,22 @@ export interface EmailDeliveryOutcome {
  * that service calls `send`. Swapping the mock for a vendor is one class and
  * one `provide` line (S2-F6 → post-S2).
  */
+/**
+ * An account-wide cap the provider enforces: at most `limit` messages in any
+ * window of `windowSeconds`. Shared by every organization.
+ */
+export interface EmailSendQuotaPolicy {
+  limit: number;
+  windowSeconds: number;
+}
+
 export interface EmailAdapter {
   readonly provider: string;
+  /**
+   * Set by adapters whose provider caps sends. The outbox reserves a slot in
+   * the persistent quota before every `send`; adapters without it (the mock)
+   * never reserve.
+   */
+  readonly quota?: EmailSendQuotaPolicy;
   send(message: EmailMessage): Promise<EmailDeliveryOutcome>;
 }

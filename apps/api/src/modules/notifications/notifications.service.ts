@@ -39,6 +39,7 @@ import { EMAIL_ADAPTER } from '../../integrations/adapter.tokens';
 import { BREVO_PERMANENT_FAILURES } from '../../integrations/email-brevo/brevo-email.adapter';
 import { MockEmailAdapter } from '../../integrations/email-mock/email-mock.adapter';
 import { AuditService } from '../audit/audit.service';
+import { EmailSendQuotaRepository } from './email-send-quota.repository';
 import { NotificationsRepository } from './notifications.repository';
 import { fromPayload, toPayload } from './templates/template-payload';
 import {
@@ -116,6 +117,7 @@ export class NotificationsService {
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
     private readonly tenant: TenantContextService,
+    private readonly sendQuota: EmailSendQuotaRepository,
     @Inject(EMAIL_ADAPTER) private readonly email: EmailAdapter,
     private readonly mockEmail: MockEmailAdapter,
     @Optional() private readonly operational?: OperationalMetrics,
@@ -528,6 +530,9 @@ export class NotificationsService {
       return this.notifications.markSkipped(row.id, skip);
     }
 
+    const postponed = await this.reserveSend(row);
+    if (postponed !== null) return postponed;
+
     try {
       const outcome = await this.email.send({
         to: row.recipientEmail,
@@ -551,6 +556,38 @@ export class NotificationsService {
       // fixed code reaches the ledger.
       return this.fail(row, 'provider_error');
     }
+  }
+
+  /**
+   * Takes a slot of the provider's persistent send quota, or postpones the
+   * row without counting an attempt. Fail-closed: if the quota cannot be
+   * read, nothing is sent. The reservation is never given back, so an attempt
+   * that later times out or fails still counts. Null means go ahead.
+   */
+  private async reserveSend(row: Notification): Promise<Notification | null> {
+    const policy = this.email.quota;
+    if (policy === undefined) return null;
+
+    let until: Date;
+    let reason: string;
+    try {
+      const reservation = await this.sendQuota.reserve(this.email.provider, policy);
+      if (reservation.granted) return null;
+      until = reservation.retryAt;
+      reason = 'email_quota_exhausted';
+    } catch {
+      until = new Date(Date.now() + this.config.notifications.retryBaseMs);
+      reason = 'email_quota_unavailable';
+    }
+    this.operational?.notification('quota_deferred');
+    this.logger.warn(`Email ${row.id} deferred: ${reason} until ${until.toISOString()}`);
+    return this.notifications.markDeferred(
+      row.id,
+      this.email.provider,
+      reason,
+      until,
+      row.status === 'failed' ? until : row.nextAttemptAt,
+    );
   }
 
   private fail(row: Notification, reason: string): Promise<Notification> {

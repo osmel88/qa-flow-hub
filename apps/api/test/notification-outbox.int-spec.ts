@@ -184,6 +184,15 @@ describe('notification outbox', () => {
       expect(await notifications.drainOutbox()).toMatchObject({ claimed: 0 });
     });
 
+    it('never reserves the send quota for the mock', async () => {
+      const id = await assignDefect();
+      expect(await prisma.notification.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'sent',
+        provider: 'mock',
+      });
+      expect(await prisma.emailSendReservation.count()).toBe(0);
+    });
+
     it('stores a fixed code, never the text, when an adapter throws', async () => {
       vi.spyOn(outbox, 'send').mockRejectedValueOnce(
         new Error('POST https://api.example/x api-key=SECRET to=ada@example.test'),

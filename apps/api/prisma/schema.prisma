@@ -3059,3 +3059,17 @@ model ProjectQualitySetting {
   @@index([organizationId])
   @@map("project_quality_settings")
 }
+
+/// Brevo increment 2 (ADR 0033): one row per email attempt handed to a
+/// provider with an account-wide cap, reserved before the HTTP call and never
+/// released. Global on purpose: the provider account is shared by every
+/// organization. The runtime role has no grant on it; it goes through
+/// `reserve_email_send()` only.
+model EmailSendReservation {
+  id         BigInt   @id @default(autoincrement())
+  provider   String
+  reservedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([provider, reservedAt])
+  @@map("email_send_reservations")
+}

@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { EmailMessage } from '../adapter.contracts';
 import {
   BREVO_FAILURES,
+  BREVO_FREE_TIER_QUOTA,
   BREVO_PERMANENT_FAILURES,
   BrevoEmailAdapter,
   HttpRequest,
@@ -12,11 +13,11 @@ import {
 import { BrevoConfig } from './brevo.config';
 
 const FAKE_KEY = 'xkeysib-fake-key-for-tests-only-0000';
+const BREVO_ID = '<202612281200.12345678901@smtp-relay.mailin.fr>';
 const config: BrevoConfig = {
   apiKey: FAKE_KEY,
   senderEmail: 'no-reply@qaflow.example.com',
   senderName: 'QA Flow Hub',
-  baseUrl: 'https://api.brevo.com/v3',
   timeoutMs: 1000,
 };
 
@@ -33,7 +34,7 @@ const message = (overrides: Partial<EmailMessage> = {}): EmailMessage => ({
 
 const answer = (status: number, body: unknown = {}): HttpResponse => ({
   status,
-  json: () => Promise.resolve(body),
+  text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)),
 });
 
 /** Everything sensitive a log line or an outcome must never carry. */
@@ -43,12 +44,15 @@ describe('BrevoEmailAdapter', () => {
   let lines: string[];
   let requests: HttpRequest[];
 
-  const adapter = (respond: (request: HttpRequest) => Promise<HttpResponse>) => {
+  const adapter = (
+    respond: (request: HttpRequest) => Promise<HttpResponse>,
+    settings: BrevoConfig = config,
+  ) => {
     const transport: HttpTransport = (request) => {
       requests.push(request);
       return respond(request);
     };
-    return new BrevoEmailAdapter(config, transport);
+    return new BrevoEmailAdapter(settings, transport);
   };
 
   const expectNothingSensitive = (outcome: unknown) => {
@@ -76,20 +80,26 @@ describe('BrevoEmailAdapter', () => {
     vi.useRealTimers();
   });
 
-  it('posts the rendered message to /smtp/email with the key in a header', async () => {
-    const outcome = await adapter(() =>
-      Promise.resolve(answer(201, { messageId: '<202612281200.1@smtp-relay.mailin.fr>' })),
-    ).send(message());
-
-    expect(outcome).toEqual({
-      accepted: true,
-      messageId: '<202612281200.1@smtp-relay.mailin.fr>',
+  it('declares the free-tier quota the outbox reserves against', () => {
+    expect(adapter(() => Promise.resolve(answer(201))).quota).toEqual({
+      limit: 300,
+      windowSeconds: 86_400,
     });
+    expect(BREVO_FREE_TIER_QUOTA).toEqual({ limit: 300, windowSeconds: 86_400 });
+  });
+
+  it('posts to Brevo only, refusing redirects, with the key in a header', async () => {
+    const outcome = await adapter(() => Promise.resolve(answer(201, { messageId: BREVO_ID }))).send(
+      message(),
+    );
+
+    expect(outcome).toEqual({ accepted: true, messageId: BREVO_ID });
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request).toMatchObject({
       url: 'https://api.brevo.com/v3/smtp/email',
       method: 'POST',
+      redirect: 'error',
       headers: { 'api-key': FAKE_KEY, 'content-type': 'application/json' },
     });
     expect(JSON.parse(request!.body)).toEqual({
@@ -106,25 +116,41 @@ describe('BrevoEmailAdapter', () => {
   });
 
   it('omits the optional parts it was not given', async () => {
-    const plain = new BrevoEmailAdapter(
-      { ...config, senderName: undefined } as unknown as BrevoConfig,
-      (request) => {
-        requests.push(request);
-        return Promise.resolve(answer(201, { messageId: 'id-1' }));
-      },
+    const { senderName: _name, ...plainConfig } = config;
+    const { html: _html, tags: _tags, ...plain } = message();
+    await adapter(() => Promise.resolve(answer(201, { messageId: BREVO_ID })), plainConfig).send(
+      plain,
     );
-    const { html: _html, tags: _tags, ...rest } = message();
-    await plain.send(rest);
     const body = JSON.parse(requests[0]!.body) as Record<string, unknown>;
     expect(body).not.toHaveProperty('htmlContent');
+    expect(body['sender']).toEqual({ email: 'no-reply@qaflow.example.com' });
     expect(body['tags']).toEqual([]);
+  });
+
+  it.each([
+    ['<202612281200.1@smtp-relay.mailin.fr>', true],
+    ['<abc-1.2@relay.brevo.com>', true],
+    ['<1.2@smtp.sendinblue.com>', true],
+    ['202612281200.1@smtp-relay.mailin.fr', false],
+    ['<ada+tag@customer.example.com>', false],
+    ['<1@mailin.fr.evil.example.com>', false],
+    ['<https://app.example.com/accept?token=SECRET-TOKEN>', false],
+    [`<${'x'.repeat(129)}@smtp-relay.mailin.fr>`, false],
+    ['', false],
+  ])('keeps %j as the provider id: %s', async (messageId, kept) => {
+    const outcome = await adapter(() => Promise.resolve(answer(201, { messageId }))).send(
+      message(),
+    );
+    expect(outcome).toEqual({ accepted: true, messageId: kept ? messageId : null });
   });
 
   it('counts a 2xx without a readable id as accepted, with no id', async () => {
     for (const response of [
       answer(201, {}),
       answer(202, { messageId: 42 }),
-      { status: 201, json: () => Promise.reject(new Error('not json')) },
+      answer(201, 'not json'),
+      answer(201, JSON.stringify({ messageId: BREVO_ID, pad: 'x'.repeat(4096) })),
+      { status: 201, text: () => Promise.reject(new Error('socket hang up')) },
     ]) {
       expect(await adapter(() => Promise.resolve(response)).send(message())).toEqual({
         accepted: true,
@@ -163,10 +189,10 @@ describe('BrevoEmailAdapter', () => {
     },
   );
 
-  it('turns network errors into a transient code, dropping their text', async () => {
+  it('turns network and redirect errors into a transient code, dropping their text', async () => {
     const outcome = await adapter(() =>
       Promise.reject(
-        new Error(`connect ECONNREFUSED https://api.brevo.com api-key=${FAKE_KEY} SECRET-TOKEN`),
+        new TypeError(`redirect mode is set to error: https://api.brevo.com api-key=${FAKE_KEY}`),
       ),
     ).send(message());
 
@@ -178,16 +204,13 @@ describe('BrevoEmailAdapter', () => {
     expectNothingSensitive(outcome);
   });
 
-  it('aborts a request that outlives the timeout', async () => {
+  it('times out a transport that ignores the abort signal', async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
-    const pending = adapter(
-      (request) =>
-        new Promise((_resolve, reject) => {
-          signal = request.signal;
-          request.signal.addEventListener('abort', () => reject(new Error('aborted')));
-        }),
-    ).send(message());
+    const pending = adapter((request) => {
+      signal = request.signal;
+      return new Promise<HttpResponse>(() => undefined);
+    }).send(message());
 
     await vi.advanceTimersByTimeAsync(config.timeoutMs);
     expect(signal?.aborted).toBe(true);
@@ -196,6 +219,16 @@ describe('BrevoEmailAdapter', () => {
       messageId: null,
       reason: BREVO_FAILURES.timeout,
     });
+  });
+
+  it('bounds the body read by the same deadline, keeping the accepted send', async () => {
+    vi.useFakeTimers();
+    const pending = adapter(() =>
+      Promise.resolve({ status: 201, text: () => new Promise<string>(() => undefined) }),
+    ).send(message());
+
+    await vi.advanceTimersByTimeAsync(config.timeoutMs);
+    expect(await pending).toEqual({ accepted: true, messageId: null });
   });
 
   it('refuses any sender other than the configured one, without calling Brevo', async () => {

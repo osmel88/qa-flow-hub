@@ -1,18 +1,25 @@
 import { Logger } from '@nestjs/common';
-import { EmailAdapter, EmailDeliveryOutcome, EmailMessage } from '../adapter.contracts';
-import { BrevoConfig } from './brevo.config';
+import {
+  EmailAdapter,
+  EmailDeliveryOutcome,
+  EmailMessage,
+  EmailSendQuotaPolicy,
+} from '../adapter.contracts';
+import { BREVO_API_URL, BrevoConfig } from './brevo.config';
 
 export interface HttpRequest {
   url: string;
   method: 'POST';
   headers: Record<string, string>;
   body: string;
+  /** Always `error`: following a redirect would resend the `api-key` header. */
+  redirect: 'error';
   signal: AbortSignal;
 }
 
 export interface HttpResponse {
   status: number;
-  json(): Promise<unknown>;
+  text(): Promise<string>;
 }
 
 /** The only network seam: tests pass a fake, production would pass `fetch`. */
@@ -23,10 +30,29 @@ export const fetchTransport: HttpTransport = async (request) => {
     method: request.method,
     headers: request.headers,
     body: request.body,
+    redirect: request.redirect,
     signal: request.signal,
   });
-  return { status: response.status, json: () => response.json() };
+  return { status: response.status, text: () => response.text() };
 };
+
+/**
+ * Brevo's free plan: 300 emails a day for the whole account. Enforced as at
+ * most 300 reservations in any rolling 24 h window, which is stricter than a
+ * calendar day and so never exceeds it.
+ */
+export const BREVO_FREE_TIER_QUOTA: EmailSendQuotaPolicy = { limit: 300, windowSeconds: 86_400 };
+
+/**
+ * Brevo's ids look like `<202612281200.12345678901@smtp-relay.mailin.fr>`.
+ * Anything else is dropped rather than stored: the ledger keeps an opaque
+ * provider id, never text an answer could smuggle in (an address, a link).
+ */
+const BREVO_MESSAGE_ID =
+  /^<[0-9A-Za-z.-]{1,128}@(?:[0-9a-z-]{1,63}\.){0,4}(?:mailin\.fr|brevo\.com|sendinblue\.com)>$/;
+
+/** Longest 2xx body read; Brevo's is under 100 bytes. */
+const MAX_BODY_CHARS = 2048;
 
 /**
  * Failure reasons this adapter returns. Fixed codes on purpose: they are what
@@ -44,7 +70,7 @@ export const BREVO_FAILURES = {
   rateLimited: 'provider_rate_limited',
   /** 402: the account has no sending credit left (e.g. the daily free quota). */
   quota: 'provider_quota_exceeded',
-  /** 5xx, network errors and unexpected statuses. */
+  /** 5xx, network errors, redirects and unexpected statuses. */
   unavailable: 'provider_unavailable',
   /** No answer within the configured timeout, or 408. */
   timeout: 'provider_timeout',
@@ -60,8 +86,9 @@ export const BREVO_PERMANENT_FAILURES: ReadonlySet<string> = new Set([
 /**
  * Transactional email through Brevo's HTTP API (`POST /smtp/email`). Prepared,
  * not active: `IntegrationsModule` still binds `EMAIL_ADAPTER` to the mock, and
- * `EMAIL_PROVIDER=brevo` is refused at boot until a persistent daily send
- * limiter protects the free tier (300 emails/day). See ADR 0032.
+ * `EMAIL_PROVIDER=brevo` is refused at boot until a future, explicit
+ * authorisation. `quota` makes the outbox reserve a slot of the persistent
+ * send quota before every call (ADR 0032, ADR 0033).
  *
  * `send` never throws and never returns provider text: every outcome is a
  * fixed reason code. The notification id travels as `X-Mailin-custom`, which
@@ -71,6 +98,7 @@ export const BREVO_PERMANENT_FAILURES: ReadonlySet<string> = new Set([
  */
 export class BrevoEmailAdapter implements EmailAdapter {
   readonly provider = 'brevo';
+  readonly quota = BREVO_FREE_TIER_QUOTA;
   private readonly logger = new Logger(BrevoEmailAdapter.name);
 
   constructor(
@@ -83,23 +111,41 @@ export class BrevoEmailAdapter implements EmailAdapter {
       return this.refused(message, BREVO_FAILURES.sender);
     }
 
+    // One deadline for the whole exchange, body included: a server that sends
+    // headers and then stalls must not hold the worker's lease.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-    try {
-      const response = await this.transport({
-        url: `${this.config.baseUrl}/smtp/email`,
-        method: 'POST',
-        headers: {
-          'api-key': this.config.apiKey,
-          'content-type': 'application/json',
-          accept: 'application/json',
-        },
-        body: JSON.stringify(this.payload(message)),
-        signal: controller.signal,
+    const deadline = new Promise<never>((_resolve, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new Error('deadline')), {
+        once: true,
       });
+    });
+    deadline.catch(() => undefined);
+    const beforeDeadline = <T>(work: Promise<T>): Promise<T> => {
+      work.catch(() => undefined);
+      return Promise.race([work, deadline]);
+    };
+
+    try {
+      const response = await beforeDeadline(
+        this.transport({
+          url: `${BREVO_API_URL}/smtp/email`,
+          method: 'POST',
+          headers: {
+            'api-key': this.config.apiKey,
+            'content-type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify(this.payload(message)),
+          redirect: 'error',
+          signal: controller.signal,
+        }),
+      );
 
       if (response.status >= 200 && response.status < 300) {
-        const messageId = await this.messageIdOf(response);
+        // Accepted already: a body that is late or unreadable costs the id,
+        // not the delivery, so it is not retried into a duplicate.
+        const messageId = await this.messageIdOf(() => beforeDeadline(response.text()));
         this.logger.log(`Brevo email accepted: ref=${message.reference} status=${response.status}`);
         return { accepted: true, messageId };
       }
@@ -131,17 +177,19 @@ export class BrevoEmailAdapter implements EmailAdapter {
   }
 
   /** Brevo answers `201 {"messageId":"<…@smtp-relay.mailin.fr>"}`; anything else is no id. */
-  private async messageIdOf(response: HttpResponse): Promise<string | null> {
+  private async messageIdOf(read: () => Promise<string>): Promise<string | null> {
     try {
-      const body = await response.json();
-      if (typeof body === 'object' && body !== null && 'messageId' in body) {
-        const { messageId } = body;
-        if (typeof messageId === 'string' && messageId.length > 0 && messageId.length <= 255) {
+      const text = await read();
+      if (text.length > MAX_BODY_CHARS) return null;
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed === 'object' && parsed !== null && 'messageId' in parsed) {
+        const { messageId } = parsed;
+        if (typeof messageId === 'string' && BREVO_MESSAGE_ID.test(messageId)) {
           return messageId;
         }
       }
     } catch {
-      // An unreadable body does not undo an accepted send.
+      // A late or unreadable body does not undo an accepted send.
     }
     return null;
   }

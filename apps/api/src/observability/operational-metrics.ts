@@ -25,6 +25,7 @@ export const NOTIFICATION_EVENTS = [
   'retry_scheduled',
   'retries_exhausted',
   'deduplicated',
+  'quota_deferred',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 

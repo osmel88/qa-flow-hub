@@ -15,10 +15,11 @@ counter would reset on every deploy and let a retry storm burn the quota.
 ## Decision
 
 - `BrevoEmailAdapter` (`apps/api/src/integrations/email-brevo/`) implements
-  `EmailAdapter` over `POST {baseUrl}/smtp/email` with an injected
+  `EmailAdapter` over `POST https://api.brevo.com/v3/smtp/email` (fixed since ADR
+  0033; redirects refused so the key never follows one) with an injected
   `HttpTransport` (default `fetch`) and an `AbortController` timeout.
 - `parseBrevoConfig` validates `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` (no
-  reserved domains), `BREVO_SENDER_NAME`, `BREVO_BASE_URL` (https only) and
+  reserved domains), `BREVO_SENDER_NAME` and
   `BREVO_TIMEOUT_MS` (1–30 s). Its errors name variables, never values.
 - Outcomes are fixed codes only:
 
@@ -55,6 +56,7 @@ counter would reset on every deploy and let a retry storm burn the quota.
 - Brevo needs a verified sender (and, for good deliverability, SPF/DKIM on
   its domain); the configuration can check only the address format.
 - Enabling real mode needs, in this order: a persistent per-day send counter
-  that refuses before the quota (300/day on the free plan), binding the
+  that refuses before the quota (300/day on the free plan; done in ADR 0033),
+  an explicit authorisation, binding the
   adapter in `IntegrationsModule` behind `EMAIL_PROVIDER=brevo`, and a secret
   in the deployment's secret manager (ADR 0014), never in the repository.

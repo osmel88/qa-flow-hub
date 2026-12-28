@@ -6,6 +6,8 @@ import { AppModule } from '../../src/app.module';
 import { ProxyTrust, configureApp, createFastifyAdapter } from '../../src/bootstrap/configure-app';
 import { AppConfigService } from '../../src/config/app-config.service';
 import type { Env } from '../../src/config/env.schema';
+import type { EmailAdapter } from '../../src/integrations/adapter.contracts';
+import { EMAIL_ADAPTER } from '../../src/integrations/adapter.tokens';
 
 /** Settings a suite may change without touching the process environment. */
 export interface TestAppOptions {
@@ -18,6 +20,8 @@ export interface TestAppOptions {
   importRateLimitMax?: number;
   ingestion?: Partial<AppConfigService['ingestion']>;
   projections?: Partial<AppConfigService['projections']>;
+  /** Replaces the bound email adapter (e.g. Brevo over a fake transport). */
+  emailAdapter?: EmailAdapter;
   /** Receives the application's log lines; silent by default. */
   logger?: LoggerService;
 }
@@ -71,6 +75,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<NestF
     inject: [ConfigService],
     factory: (config: ConfigService<Env, true>): AppConfigService => new TestConfigService(config),
   });
+
+  if (options.emailAdapter !== undefined) {
+    builder.overrideProvider(EMAIL_ADAPTER).useValue(options.emailAdapter);
+  }
 
   const moduleRef = await builder.compile();
 

@@ -340,7 +340,7 @@ request id; the client gets a generic 500.
     `backlog_read_errors_total` when that read fails (the gauges are then
     omitted, never reported as 0);
   - `notification_events_total{event}` (`retry_scheduled`,
-    `retries_exhausted`, `deduplicated`);
+    `retries_exhausted`, `deduplicated`, `quota_deferred`);
   - `readiness_snapshot_failures_total{stage}` (`compute`, `store`);
   - `db_queries_total`: every Prisma query of this process.
 

@@ -1,5 +1,14 @@
-import { plannedDatesInOrder, projectDeliveryOverdue } from '@qa-flow-hub/shared';
-import type { ProjectMemberView, ProjectView } from '@qa-flow-hub/shared';
+import {
+  plannedBudgetSchema,
+  plannedDatesInOrder,
+  projectDeliveryOverdue,
+} from '@qa-flow-hub/shared';
+import type {
+  PlannedBudgetView,
+  ProjectMemberView,
+  ProjectView,
+  UpdateProjectInput,
+} from '@qa-flow-hub/shared';
 import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,7 +18,7 @@ import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
 import { useProjectPermissions } from '../components/use-project-permissions';
-import { formatDateTime } from '../i18n/format';
+import { formatDateTime, formatMoney } from '../i18n/format';
 import { t } from '../i18n/i18n';
 import { useProject } from '../project/project-context';
 
@@ -180,14 +189,48 @@ interface PlanningDraft {
   leadId: string;
   plannedStartDate: string;
   plannedDeliveryDate: string;
+  budgetAmount: string;
+  budgetCurrency: string;
 }
+
+const EMPTY_DRAFT: PlanningDraft = {
+  leadId: '',
+  plannedStartDate: '',
+  plannedDeliveryDate: '',
+  budgetAmount: '',
+  budgetCurrency: '',
+};
 
 function draftOf(project: ProjectView): PlanningDraft {
   return {
     leadId: project.lead?.id ?? '',
     plannedStartDate: project.plannedStartDate ?? '',
     plannedDeliveryDate: project.plannedDeliveryDate ?? '',
+    budgetAmount: project.plannedBudget?.amount ?? '',
+    budgetCurrency: project.plannedBudget?.currency ?? '',
   };
+}
+
+type BudgetDraft =
+  { valid: true; value: PlannedBudgetView | null } | { valid: false; message: string };
+
+/**
+ * Both fields empty is "no budget"; one alone is incomplete. A Spanish decimal
+ * comma is accepted and sent as a dot; the amount stays a string throughout.
+ */
+export function budgetOf(
+  draft: Pick<PlanningDraft, 'budgetAmount' | 'budgetCurrency'>,
+): BudgetDraft {
+  const amount = draft.budgetAmount.trim().replace(',', '.');
+  const currency = draft.budgetCurrency.trim();
+  if (amount === '' && currency === '') return { valid: true, value: null };
+  if (amount === '' || currency === '') {
+    return { valid: false, message: t('projects.budgetIncomplete') };
+  }
+  const parsed = plannedBudgetSchema.safeParse({ amount, currency });
+  return parsed.success
+    ? { valid: true, value: parsed.data }
+    : { valid: false, message: t('projects.budgetInvalid') };
 }
 
 const orNull = (value: string): string | null => (value === '' ? null : value);
@@ -223,6 +266,7 @@ function PlanningSection({
         leadId: orNull(value.leadId),
         plannedStartDate: orNull(value.plannedStartDate),
         plannedDeliveryDate: orNull(value.plannedDeliveryDate),
+        ...budgetPayload(value),
       }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(['project-summary', project.id], updated);
@@ -244,6 +288,15 @@ function PlanningSection({
       ? [{ value: project.lead.id, label: project.lead.fullName }]
       : []),
   ];
+
+  // Only who may see the budget may send it: nobody overwrites a figure unseen.
+  const budgetPayload = (value: PlanningDraft): Pick<UpdateProjectInput, 'plannedBudget'> => {
+    if (!project.plannedBudgetAvailable) return {};
+    const budget = budgetOf(value);
+    return budget.valid ? { plannedBudget: budget.value } : {};
+  };
+  const budget = draft === null ? null : budgetOf(draft);
+  const budgetValid = budget === null || budget.valid || !project.plannedBudgetAvailable;
 
   const datesInOrder =
     draft === null ||
@@ -280,7 +333,18 @@ function PlanningSection({
             <dd>
               {project.plannedDeliveryDate ?? <span className="muted">{t('projects.noDate')}</span>}
             </dd>
+            <dt>{t('projects.plannedBudget')}</dt>
+            <dd>
+              {!project.plannedBudgetAvailable ? (
+                <span className="muted">{t('projects.budgetUnavailable')}</span>
+              ) : project.plannedBudget === null ? (
+                <span className="muted">{t('projects.noBudget')}</span>
+              ) : (
+                formatMoney(project.plannedBudget.amount, project.plannedBudget.currency)
+              )}
+            </dd>
           </dl>
+          <p className="muted">{t('projects.budgetNote')}</p>
           {canEdit && (
             <Button variant="secondary" onClick={() => setDraft(draftOf(project))}>
               {t('projects.editPlanning')}
@@ -291,7 +355,7 @@ function PlanningSection({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (datesInOrder) save.mutate(draft);
+            if (datesInOrder && budgetValid) save.mutate(draft);
           }}
         >
           <SelectField
@@ -313,21 +377,39 @@ function PlanningSection({
             error={datesInOrder ? undefined : t('projects.plannedDatesOrder')}
             onChange={(event) => setDraft({ ...draft, plannedDeliveryDate: event.target.value })}
           />
+          {project.plannedBudgetAvailable && (
+            <fieldset>
+              <legend>{t('projects.plannedBudget')}</legend>
+              <p className="muted">{t('projects.budgetNote')}</p>
+              <TextField
+                label={t('projects.plannedBudgetAmount')}
+                inputMode="decimal"
+                autoComplete="off"
+                value={draft.budgetAmount}
+                error={budget !== null && !budget.valid ? budget.message : undefined}
+                onChange={(event) => setDraft({ ...draft, budgetAmount: event.target.value })}
+              />
+              <TextField
+                label={t('projects.plannedBudgetCurrency')}
+                autoComplete="off"
+                maxLength={3}
+                value={draft.budgetCurrency}
+                onChange={(event) =>
+                  setDraft({ ...draft, budgetCurrency: event.target.value.toUpperCase() })
+                }
+              />
+            </fieldset>
+          )}
           {error !== null && (
             <p role="alert" className="ui-field__error">
               {error}
             </p>
           )}
           <div className="row-actions">
-            <Button type="submit" disabled={!datesInOrder || save.isPending}>
+            <Button type="submit" disabled={!datesInOrder || !budgetValid || save.isPending}>
               {t('projects.savePlanning')}
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() =>
-                setDraft({ leadId: '', plannedStartDate: '', plannedDeliveryDate: '' })
-              }
-            >
+            <Button variant="secondary" onClick={() => setDraft(EMPTY_DRAFT)}>
               {t('projects.clearPlanning')}
             </Button>
             <Button

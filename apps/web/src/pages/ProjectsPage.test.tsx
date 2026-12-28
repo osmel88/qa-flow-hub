@@ -39,6 +39,8 @@ const webProject: ProjectView = {
   lead: null,
   plannedStartDate: null,
   plannedDeliveryDate: null,
+  plannedBudgetAvailable: false,
+  plannedBudget: null,
 };
 
 const legacyProject: ProjectView = {
@@ -50,6 +52,8 @@ const legacyProject: ProjectView = {
   lead: null,
   plannedStartDate: null,
   plannedDeliveryDate: null,
+  plannedBudgetAvailable: false,
+  plannedBudget: null,
 };
 
 vi.mock('../api/endpoints', () => ({

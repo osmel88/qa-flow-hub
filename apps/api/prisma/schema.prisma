@@ -665,6 +665,12 @@ model Project {
   plannedStartDate    DateTime? @db.Date
   plannedDeliveryDate DateTime? @db.Date
 
+  /// Planned budget: an exact amount and its ISO 4217 currency, both or neither
+  /// (CHECKs in the migration). A planning figure, not spending, billing or a
+  /// charge; only `project.manage` reads or writes it.
+  plannedBudgetAmount   Decimal? @db.Decimal(15, 3)
+  plannedBudgetCurrency String?  @db.Char(3)
+
   /// Monotonic counters for human-readable keys. Incremented inside the same
   /// transaction that creates the entity, so keys never collide and never
   /// reuse a number after a deletion.

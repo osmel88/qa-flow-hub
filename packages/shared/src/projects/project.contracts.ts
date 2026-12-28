@@ -83,6 +83,61 @@ export function projectDeliveryOverdue(
   );
 }
 
+/** Whole digits a planned budget may have: up to 999,999,999,999 in any currency. */
+export const PLANNED_BUDGET_MAX_INTEGER_DIGITS = 12;
+export const PLANNED_BUDGET_AMOUNT_RULE =
+  'Use a plain amount of 0 or more, such as 1500.50: up to 12 whole digits, a dot for decimals';
+export const PLANNED_BUDGET_CURRENCY_RULE = 'Use an ISO 4217 currency code, such as EUR';
+
+const PLANNED_BUDGET_AMOUNT_PATTERN = new RegExp(
+  `^\\d{1,${PLANNED_BUDGET_MAX_INTEGER_DIGITS}}(\\.\\d+)?$`,
+);
+
+/** Whether `code` is a current ISO 4217 currency code, in upper case. */
+export function isIsoCurrency(code: string): boolean {
+  return /^[A-Z]{3}$/.test(code) && Intl.supportedValuesOf('currency').includes(code);
+}
+
+/** The decimals an ISO 4217 currency has (from Intl): EUR 2, JPY 0, BHD 3. */
+export function currencyMinorUnits(currency: string): number {
+  return (
+    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2
+  );
+}
+
+/**
+ * A planned budget: a planning figure, not spending, billing or a charge. The
+ * amount travels as a decimal string so no floating point ever touches it;
+ * zero is a budget, unlike `null`. Amount and currency come together or not at
+ * all, and the amount may not carry more decimals than its currency has.
+ */
+export const plannedBudgetSchema = z
+  .object({
+    amount: z.string().trim().regex(PLANNED_BUDGET_AMOUNT_PATTERN, PLANNED_BUDGET_AMOUNT_RULE),
+    currency: z.string().trim().toUpperCase().refine(isIsoCurrency, PLANNED_BUDGET_CURRENCY_RULE),
+  })
+  .strict()
+  .superRefine((budget, ctx) => {
+    if (!isIsoCurrency(budget.currency)) return;
+    const decimals = budget.amount.split('.')[1]?.length ?? 0;
+    const allowed = currencyMinorUnits(budget.currency);
+    if (decimals > allowed) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['amount'],
+        message: `${budget.currency} allows at most ${allowed} decimals`,
+      });
+    }
+  });
+export type PlannedBudgetInput = z.infer<typeof plannedBudgetSchema>;
+
+/** The stored amount with its currency's decimals, e.g. `1500.50` EUR, `1500` JPY. */
+export interface PlannedBudgetView {
+  amount: string;
+  currency: string;
+}
+
 /**
  * The planning fields are optional and `null` clears them. `leadId` must be a
  * member who can already see the project: naming a lead never grants access.
@@ -94,6 +149,8 @@ export const updateProjectSchema = z
     leadId: z.string().trim().min(1).max(64).nullish(),
     plannedStartDate: calendarDate.nullish(),
     plannedDeliveryDate: calendarDate.nullish(),
+    /** Both parts or `null` to clear; read and written with `project.manage` only. */
+    plannedBudget: plannedBudgetSchema.nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Provide at least one field to update',
@@ -191,6 +248,14 @@ export interface ProjectView {
   /** Planned calendar days, `YYYY-MM-DD`; `null` when not planned. */
   plannedStartDate: string | null;
   plannedDeliveryDate: string | null;
+  /**
+   * Whether the caller may see the planned budget: only with `project.manage`
+   * in this project, and only where the project is read one at a time
+   * (`GET /projects/:id` and the edit). When `false`, `plannedBudget` is
+   * `null` and says nothing about whether a budget exists.
+   */
+  plannedBudgetAvailable: boolean;
+  plannedBudget: PlannedBudgetView | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -29,6 +29,8 @@ const project: ProjectView = {
   lead: null,
   plannedStartDate: null,
   plannedDeliveryDate: null,
+  plannedBudgetAvailable: false,
+  plannedBudget: null,
 };
 
 function member(overrides: Partial<ProjectMemberView>): ProjectMemberView {
@@ -390,6 +392,166 @@ describe('ProjectSummaryPage', () => {
       expect(within(section).getAllByText('Sin fecha')).toHaveLength(2);
       expect(within(section).getByText('Responsable del proyecto')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Editar planificación' })).toBeInTheDocument();
+    });
+  });
+
+  describe('planned budget', () => {
+    const planning = () => screen.findByRole('region', { name: 'Planning' });
+    const manager = (plannedBudget: ProjectView['plannedBudget']) => {
+      state.granted = ['members.read', 'project.manage'];
+      get.mockResolvedValue({ ...project, plannedBudgetAvailable: true, plannedBudget });
+    };
+
+    it('shows the exact amount in the local currency format, with the planning note', async () => {
+      manager({ amount: '12345.50', currency: 'EUR' });
+      renderSummary();
+
+      expect(await within(await planning()).findByText('€12,345.50')).toBeInTheDocument();
+      expect(
+        within(await planning()).getByText(
+          'A planning figure only: not actual spending, billing, subscription costs or charges.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('shows a zero budget as zero, not as no budget', async () => {
+      manager({ amount: '0.00', currency: 'EUR' });
+      renderSummary();
+
+      expect(await within(await planning()).findByText('€0.00')).toBeInTheDocument();
+      expect(within(await planning()).queryByText('No budget')).not.toBeInTheDocument();
+    });
+
+    it('shows No budget when none was planned', async () => {
+      manager(null);
+      renderSummary();
+      expect(await within(await planning()).findByText('No budget')).toBeInTheDocument();
+    });
+
+    it('shows Not available without project.manage, never a figure', async () => {
+      state.granted = ['members.read'];
+      renderSummary();
+
+      expect(
+        await within(await planning()).findByText(
+          'Not available: only who can manage this project sees its budget.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(await planning()).queryByText('No budget')).not.toBeInTheDocument();
+      expect(within(await planning()).queryByText(/€|0\.00/)).not.toBeInTheDocument();
+    });
+
+    it('saves an exact amount with its currency, accepting a decimal comma', async () => {
+      manager(null);
+      update.mockResolvedValue({
+        ...project,
+        plannedBudgetAvailable: true,
+        plannedBudget: { amount: '1500.50', currency: 'EUR' },
+      });
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      await user.type(screen.getByLabelText('Amount'), '1500,50');
+      await user.type(screen.getByLabelText('Currency (ISO 4217, e.g. EUR)'), 'eur');
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(update).toHaveBeenCalledWith('proj_1', {
+        leadId: null,
+        plannedStartDate: null,
+        plannedDeliveryDate: null,
+        plannedBudget: { amount: '1500.50', currency: 'EUR' },
+      });
+      expect(await within(await planning()).findByText('€1,500.50')).toBeInTheDocument();
+    });
+
+    it('refuses an incomplete or invalid budget before sending it', async () => {
+      manager(null);
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      await user.type(screen.getByLabelText('Amount'), '10');
+      expect(
+        screen.getByText('Enter both the amount and the currency, or leave both empty.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save planning' })).toBeDisabled();
+
+      const invalid = async (amount: string, currency: string) => {
+        await user.clear(screen.getByLabelText('Amount'));
+        await user.clear(screen.getByLabelText('Currency (ISO 4217, e.g. EUR)'));
+        await user.type(screen.getByLabelText('Amount'), amount);
+        await user.type(screen.getByLabelText('Currency (ISO 4217, e.g. EUR)'), currency);
+        expect(screen.getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
+        expect(screen.getByRole('button', { name: 'Save planning' })).toBeDisabled();
+      };
+      await invalid('-5', 'EUR');
+      await invalid('1.234', 'EUR');
+      await invalid('1000000000000', 'EUR');
+      await invalid('10', 'ZZZ');
+      await invalid('1.5', 'JPY');
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('clears both the amount and the currency', async () => {
+      manager({ amount: '0.00', currency: 'EUR' });
+      update.mockResolvedValue({ ...project, plannedBudgetAvailable: true, plannedBudget: null });
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      expect(screen.getByLabelText('Amount')).toHaveValue('0.00');
+      await user.click(screen.getByRole('button', { name: 'Clear fields' }));
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(update).toHaveBeenCalledWith(
+        'proj_1',
+        expect.objectContaining({ plannedBudget: null }),
+      );
+      expect(await within(await planning()).findByText('No budget')).toBeInTheDocument();
+    });
+
+    it('does not send a budget the viewer cannot see', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      update.mockResolvedValue(project);
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit planning' }));
+      expect(screen.queryByLabelText('Amount')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+      expect(update).toHaveBeenCalledWith('proj_1', {
+        leadId: null,
+        plannedStartDate: null,
+        plannedDeliveryDate: null,
+      });
+    });
+
+    it('is translated into Spanish with the Spanish number format', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      manager({ amount: '12345.50', currency: 'EUR' });
+      renderSummary();
+
+      const section = await screen.findByRole('region', { name: 'Planificación' });
+      expect(await within(section).findByText('12.345,50 €')).toBeInTheDocument();
+      expect(within(section).getByText('Presupuesto previsto')).toBeInTheDocument();
+      expect(
+        within(section).getByText(
+          'Es solo una cifra de planificación: no son gastos reales, facturación, costes de suscripción ni cobros.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('says Sin presupuesto and No disponible in Spanish', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      state.granted = ['members.read'];
+      renderSummary();
+      const section = await screen.findByRole('region', { name: 'Planificación' });
+      expect(
+        await within(section).findByText(
+          'No disponible: solo quien puede gestionar este proyecto ve su presupuesto.',
+        ),
+      ).toBeInTheDocument();
     });
   });
 

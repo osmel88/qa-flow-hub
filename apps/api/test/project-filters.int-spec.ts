@@ -343,6 +343,158 @@ describe('Project list filters', () => {
     expect(await keysOf('status=active')).toEqual(['ADM', defaultKey].sort());
   });
 
+  it('stores an exact planned budget, readable and writable with project.manage only', async () => {
+    const { adminProjectId, legacyId } = await setup();
+    const tester = await acme.addMember('tester');
+    const patch = (id: string, body: object, account: TestAccount = acme.owner, workspace = acme) =>
+      request('PATCH', `/api/v1/projects/${id}`, as(account, body, workspace));
+    type Budgeted = {
+      plannedBudgetAvailable: boolean;
+      plannedBudget: { amount: string; currency: string } | null;
+      plannedStartDate: string | null;
+      plannedDeliveryDate: string | null;
+      lead: { id: string } | null;
+      createdBy: { id: string } | null;
+    };
+    const stored = async (id: string = acme.projectId) => {
+      const [row] = await owner.$queryRaw<
+        Array<{ amount: string | null; currency: string | null }>
+      >`SELECT "plannedBudgetAmount"::text AS amount, "plannedBudgetCurrency" AS currency
+        FROM "projects" WHERE "id" = ${id}`;
+      return row;
+    };
+
+    // Existing projects have no budget: null, not zero.
+    expect(ok<Budgeted>(await get(`/api/v1/projects/${legacyId}`))).toMatchObject({
+      plannedBudgetAvailable: true,
+      plannedBudget: null,
+    });
+    expect(await stored()).toEqual({ amount: null, currency: null });
+
+    ok(
+      await patch(acme.projectId, {
+        leadId: tester.userId,
+        plannedStartDate: '2026-03-01',
+        plannedDeliveryDate: '2026-03-31',
+      }),
+    );
+
+    // Zero is a budget, normalized to the currency's decimals.
+    expect(
+      ok<Budgeted>(
+        await patch(acme.projectId, { plannedBudget: { amount: '0', currency: 'eur' } }),
+      ),
+    ).toMatchObject({
+      plannedBudgetAvailable: true,
+      plannedBudget: { amount: '0.00', currency: 'EUR' },
+      lead: { id: tester.userId },
+      plannedStartDate: '2026-03-01',
+      plannedDeliveryDate: '2026-03-31',
+      createdBy: { id: acme.owner.userId },
+    });
+    expect(await stored()).toEqual({ amount: '0.000', currency: 'EUR' });
+
+    // Exact decimals, never through a float, up to the range limit.
+    for (const [budget, shown, db] of [
+      [{ amount: '0.1', currency: 'USD' }, '0.10', '0.100'],
+      [{ amount: '999999999999.99', currency: 'EUR' }, '999999999999.99', '999999999999.990'],
+      [{ amount: '1500', currency: 'JPY' }, '1500', '1500.000'],
+      [{ amount: '1.234', currency: 'BHD' }, '1.234', '1.234'],
+      [{ amount: '1234567.89', currency: 'EUR' }, '1234567.89', '1234567.890'],
+    ] as const) {
+      expect(
+        ok<Budgeted>(await patch(acme.projectId, { plannedBudget: budget })).plannedBudget,
+      ).toEqual({ amount: shown, currency: budget.currency });
+      expect(await stored()).toEqual({ amount: db, currency: budget.currency });
+    }
+    expect(ok<Budgeted>(await get(`/api/v1/projects/${acme.projectId}`)).plannedBudget).toEqual({
+      amount: '1234567.89',
+      currency: 'EUR',
+    });
+
+    // Invalid or incomplete budgets are refused and change nothing.
+    for (const plannedBudget of [
+      { amount: '-1', currency: 'EUR' },
+      { amount: '1.234', currency: 'EUR' },
+      { amount: '1.5', currency: 'JPY' },
+      { amount: '1000000000000', currency: 'EUR' },
+      { amount: '1e3', currency: 'EUR' },
+      { amount: 1500, currency: 'EUR' },
+      { amount: '10', currency: 'ZZZ' },
+      { amount: '10', currency: 'EU' },
+      { amount: '10' },
+      { currency: 'EUR' },
+      {},
+    ]) {
+      expect(
+        (await patch(acme.projectId, { plannedBudget })).statusCode,
+        JSON.stringify(plannedBudget),
+      ).toBe(400);
+    }
+    expect(await stored()).toEqual({ amount: '1234567.890', currency: 'EUR' });
+
+    // The database keeps the same rules for any other writer.
+    await expect(
+      owner.$executeRaw`UPDATE "projects" SET "plannedBudgetCurrency" = NULL WHERE "id" = ${acme.projectId}`,
+    ).rejects.toThrow(/projects_planned_budget_pair/);
+    await expect(
+      owner.$executeRaw`UPDATE "projects" SET "plannedBudgetAmount" = -1 WHERE "id" = ${acme.projectId}`,
+    ).rejects.toThrow(/projects_planned_budget_amount/);
+    await expect(
+      owner.$executeRaw`UPDATE "projects" SET "plannedBudgetCurrency" = 'eur' WHERE "id" = ${acme.projectId}`,
+    ).rejects.toThrow(/projects_planned_budget_currency/);
+
+    // Without project.manage the figure is not available, nor is it in lists.
+    const seen = await get(`/api/v1/projects/${acme.projectId}`, tester);
+    expect(ok<Budgeted>(seen)).toMatchObject({
+      plannedBudgetAvailable: false,
+      plannedBudget: null,
+      lead: { id: tester.userId },
+      plannedStartDate: '2026-03-01',
+    });
+    expect(seen.body).not.toContain('1234567');
+    expect((await patch(acme.projectId, { plannedBudget: null }, tester)).statusCode).toBe(403);
+    const listed = await get('/api/v1/projects?pageSize=100');
+    expect(listed.body).not.toContain('1234567');
+    for (const project of ok<{ data: Budgeted[] }>(listed).data) {
+      expect(project).toMatchObject({ plannedBudgetAvailable: false, plannedBudget: null });
+    }
+
+    // Isolated per project and organization.
+    expect(ok<Budgeted>(await get(`/api/v1/projects/${adminProjectId}`)).plannedBudget).toBeNull();
+    expect((await get(`/api/v1/projects/${acme.projectId}`, globex.owner, globex)).statusCode).toBe(
+      404,
+    );
+    expect(
+      (
+        await patch(
+          acme.projectId,
+          { plannedBudget: { amount: '1', currency: 'EUR' } },
+          globex.owner,
+          globex,
+        )
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      ok<Budgeted>(await get(`/api/v1/projects/${globex.projectId}`, globex.owner, globex))
+        .plannedBudget,
+    ).toBeNull();
+    expect(await stored()).toEqual({ amount: '1234567.890', currency: 'EUR' });
+
+    // An archived project is read-only; clearing removes both parts together.
+    expect(
+      (await patch(legacyId, { plannedBudget: { amount: '1', currency: 'EUR' } })).statusCode,
+    ).toBe(409);
+    expect(ok<Budgeted>(await patch(acme.projectId, { plannedBudget: null }))).toMatchObject({
+      plannedBudget: null,
+      plannedBudgetAvailable: true,
+      lead: { id: tester.userId },
+      plannedStartDate: '2026-03-01',
+      plannedDeliveryDate: '2026-03-31',
+    });
+    expect(await stored()).toEqual({ amount: null, currency: null });
+  });
+
   it('reports progress over non-cancelled, live work items of one visible project', async () => {
     const { adminProjectId } = await setup();
     const tester = await acme.addMember('tester');

@@ -287,6 +287,15 @@ archived projects are read-only; every change is an audited `role_change`.
   naming a lead grants no access and changes no role. The Web offers only the
   members with `hasAccess`. Dates are calendar days (`YYYY-MM-DD`, a `DATE`
   column), start ≤ delivery when both are set; `null` clears any of the three.
+- The planned budget (an exact `NUMERIC(15,3)` amount and its ISO 4217
+  currency, both or neither) is a planning figure, not spending, billing or a
+  charge. There is no money-specific permission, so `project.manage` gates it
+  both ways: it is written through the same `PATCH /projects/:id` (active
+  projects only) and returned only by `GET /projects/:id` and that `PATCH`
+  when the caller holds `project.manage` in the project. Everyone else, and
+  every list, gets `plannedBudgetAvailable: false` with `plannedBudget: null`,
+  so the Web shows "Not available" rather than a zero. Amounts travel as
+  decimal strings; zero is a budget and `null` clears both parts.
 - The project progress in the summary reads `GET /work-items/progress`
   (`work_items.read`, project-scoped like every work item route): done over
   every live, non-cancelled work item of that project, counted in one

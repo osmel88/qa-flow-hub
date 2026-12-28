@@ -66,6 +66,17 @@ export const projects: Partial<Record<keyof typeof source, string>> = {
     'La entrega planificada ({date}) ya pasó y el proyecto sigue activo.',
   'projects.editPlanning': 'Editar planificación',
   'projects.savePlanning': 'Guardar planificación',
+  'projects.plannedBudget': 'Presupuesto previsto',
+  'projects.plannedBudgetAmount': 'Importe',
+  'projects.plannedBudgetCurrency': 'Moneda (ISO 4217, p. ej. EUR)',
+  'projects.noBudget': 'Sin presupuesto',
+  'projects.budgetUnavailable':
+    'No disponible: solo quien puede gestionar este proyecto ve su presupuesto.',
+  'projects.budgetNote':
+    'Es solo una cifra de planificación: no son gastos reales, facturación, costes de suscripción ni cobros.',
+  'projects.budgetIncomplete': 'Indica el importe y la moneda, o deja los dos vacíos.',
+  'projects.budgetInvalid':
+    'Indica 0 o más, con hasta 12 cifras enteras y no más decimales de los que tiene la moneda (p. ej. 1500,50), y un código ISO 4217 válido.',
   'projects.clearPlanning': 'Limpiar campos',
   'projects.plannedDatesOrder':
     'La entrega planificada no puede ser anterior al inicio planificado.',

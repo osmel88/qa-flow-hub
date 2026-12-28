@@ -13,3 +13,13 @@ export function formatDateTime(value: string | number | Date | null, empty = 'â€
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat(intlLocale()).format(value);
 }
+
+/**
+ * A money amount kept as the exact decimal string the API sent: `format`
+ * takes the string itself, so no float rounds it on the way to the screen.
+ */
+export function formatMoney(amount: string, currency: string): string {
+  return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency }).format(
+    amount as Intl.StringNumericLiteral,
+  );
+}

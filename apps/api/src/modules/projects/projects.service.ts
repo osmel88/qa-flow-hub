@@ -5,9 +5,11 @@ import {
   ListProjectsQuery,
   PROJECT_PLANNED_DATES_ORDER_MESSAGE,
   Paginated,
+  PlannedBudgetView,
   ProjectCreatorView,
   ProjectView,
   UpdateProjectInput,
+  currencyMinorUnits,
 } from '@qa-flow-hub/shared';
 import {
   ConflictError,
@@ -84,7 +86,7 @@ export class ProjectsService {
       ...(query.createdFrom === undefined ? {} : { createdFrom: new Date(query.createdFrom) }),
       ...(query.createdTo === undefined ? {} : { createdTo: new Date(query.createdTo) }),
     });
-    return { data: page.data.map(toProjectView), meta: page.meta };
+    return { data: page.data.map((project) => toProjectView(project)), meta: page.meta };
   }
 
   /** Who created the projects the caller can see, for the list filter. */
@@ -94,7 +96,16 @@ export class ProjectsService {
   }
 
   async get(id: string): Promise<ProjectView> {
-    return toProjectView(await this.require(id));
+    const project = await this.require(id);
+    return toProjectView(project, await this.budgetVisible(project.id));
+  }
+
+  /**
+   * The planned budget is money, so it is shown only to who can manage the
+   * project; everyone else gets `plannedBudgetAvailable: false`, never a 0.
+   */
+  private budgetVisible(projectId: string): Promise<boolean> {
+    return this.access.hasPermission(projectId, 'project.manage');
   }
 
   async update(id: string, input: UpdateProjectInput): Promise<ProjectView> {
@@ -142,6 +153,13 @@ export class ProjectsService {
       ...(input.plannedDeliveryDate === undefined
         ? {}
         : { plannedDeliveryDate: toDate(input.plannedDeliveryDate) }),
+      // The amount goes to Postgres as the validated string: NUMERIC, no float.
+      ...(input.plannedBudget === undefined
+        ? {}
+        : {
+            plannedBudgetAmount: input.plannedBudget?.amount ?? null,
+            plannedBudgetCurrency: input.plannedBudget?.currency ?? null,
+          }),
     });
     if (updated === null) {
       throw new NotFoundError('Project');
@@ -155,7 +173,7 @@ export class ProjectsService {
       changes: { ...input },
     });
 
-    return toProjectView(updated);
+    return toProjectView(updated, await this.budgetVisible(id));
   }
 
   /**
@@ -262,13 +280,24 @@ function toPerson(person: ProjectCreatorView | null | undefined): ProjectCreator
     : { id: person.id, fullName: person.fullName };
 }
 
+function toBudget(project: Project): PlannedBudgetView | null {
+  const { plannedBudgetAmount: amount, plannedBudgetCurrency: currency } = project;
+  if (amount === null || currency === null) return null;
+  // Decimal.toFixed, not Number: the stored value is printed, never rounded
+  // through a float. Validation keeps its decimals within the currency's.
+  return { amount: amount.toFixed(currencyMinorUnits(currency)), currency };
+}
+
 export function toProjectView(
   project: Project & {
     createdBy?: ProjectCreatorView | null;
     lead?: ProjectCreatorView | null;
   },
+  budgetVisible = false,
 ): ProjectView {
   return {
+    plannedBudgetAvailable: budgetVisible,
+    plannedBudget: budgetVisible ? toBudget(project) : null,
     createdBy: toPerson(project.createdBy),
     lead: toPerson(project.lead),
     plannedStartDate: isoDay(project.plannedStartDate),

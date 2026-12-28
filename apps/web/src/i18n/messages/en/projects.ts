@@ -62,6 +62,16 @@ export const projects = {
     'The planned delivery ({date}) has passed and the project is still active.',
   'projects.editPlanning': 'Edit planning',
   'projects.savePlanning': 'Save planning',
+  'projects.plannedBudget': 'Planned budget',
+  'projects.plannedBudgetAmount': 'Amount',
+  'projects.plannedBudgetCurrency': 'Currency (ISO 4217, e.g. EUR)',
+  'projects.noBudget': 'No budget',
+  'projects.budgetUnavailable': 'Not available: only who can manage this project sees its budget.',
+  'projects.budgetNote':
+    'A planning figure only: not actual spending, billing, subscription costs or charges.',
+  'projects.budgetIncomplete': 'Enter both the amount and the currency, or leave both empty.',
+  'projects.budgetInvalid':
+    'Enter 0 or more with up to 12 whole digits and no more decimals than the currency has (e.g. 1500.50), and a valid ISO 4217 code.',
   'projects.clearPlanning': 'Clear fields',
   'projects.plannedDatesOrder': 'The planned delivery cannot be before the planned start.',
   'projects.planningSaveFailed': 'The planning could not be saved.',

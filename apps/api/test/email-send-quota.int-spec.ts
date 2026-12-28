@@ -107,6 +107,18 @@ describe('email send quota', () => {
     expect(await used()).toBe(300);
   });
 
+  it('grants exactly the 300th slot to one of many concurrent callers', async () => {
+    await fill(299, 60);
+    const results = await Promise.all([
+      ...Array.from({ length: 10 }, () =>
+        quota.reserve('brevo', BREVO_FREE_TIER_QUOTA).then((r) => r.granted),
+      ),
+      ...Array.from({ length: 10 }, () => reserveFrom(asApp)),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await used()).toBe(300);
+  });
+
   it('remembers across a restart: a new process sees the same count', async () => {
     await fill(300, 60);
     const restarted = new PrismaClient({ datasources: { db: { url: appRoleUrl() } } });
@@ -118,10 +130,11 @@ describe('email send quota', () => {
     expect(await used()).toBe(300);
   });
 
-  it('keeps each provider account apart', async () => {
-    await fill(300, 60, 'brevo');
-    expect(await quota.reserve('other', BREVO_FREE_TIER_QUOTA)).toEqual({ granted: true });
-    expect(await used('other')).toBe(1);
+  it('counts only the authorised account', async () => {
+    await fill(300, 60, 'other');
+    expect(await quota.reserve('brevo', BREVO_FREE_TIER_QUOTA)).toEqual({ granted: true });
+    expect(await used('other')).toBe(300);
+    expect(await used()).toBe(1);
   });
 
   it('prunes reservations a day past the window', async () => {
@@ -145,9 +158,67 @@ describe('email send quota', () => {
     expect(await used()).toBe(1);
   });
 
-  it('fails closed on an invalid policy instead of granting', async () => {
-    await expect(quota.reserve('brevo', { limit: 0, windowSeconds: 86_400 })).rejects.toThrow();
-    await expect(quota.reserve('', BREVO_FREE_TIER_QUOTA)).rejects.toThrow();
+  it.each([
+    ['a higher limit', 'brevo', 301, 86_400],
+    ['a much higher limit', 'brevo', 1_000_000, 86_400],
+    ['a lower limit', 'brevo', 299, 86_400],
+    ['no limit', 'brevo', 0, 86_400],
+    ['a shorter window', 'brevo', 300, 86_399],
+    ['a one-second window', 'brevo', 300, 1],
+    ['a longer window', 'brevo', 300, 172_800],
+    ['another provider', 'other', 300, 86_400],
+    ['a look-alike provider', 'BREVO', 300, 86_400],
+    ['an empty provider', '', 300, 86_400],
+    ['null arguments', null, null, null],
+  ])(
+    'refuses %s from the runtime role, even at the limit, without touching rows',
+    async (_case, provider, limit, windowSeconds) => {
+      await fill(300, 60);
+      await fill(2, 86_400 * 3); // prunable: a refused call must not prune either
+      const snapshot = () =>
+        prisma.$queryRaw<Array<{ id: bigint; provider: string; reservedAt: Date }>>`
+          SELECT "id", "provider", "reservedAt" FROM "email_send_reservations" ORDER BY "id"`;
+      const before = await snapshot();
+
+      await expect(
+        asApp.$queryRaw`SELECT granted FROM reserve_email_send(${provider}::text, ${limit}::int, ${windowSeconds}::int)`,
+      ).rejects.toThrow(/not authorised/);
+      expect(await snapshot()).toEqual(before);
+      expect(before).toHaveLength(302);
+    },
+  );
+
+  it('fails closed through the repository on a policy other than the fixed one', async () => {
+    await expect(quota.reserve('brevo', { limit: 301, windowSeconds: 86_400 })).rejects.toThrow();
+    await expect(quota.reserve('brevo', { limit: 300, windowSeconds: 3600 })).rejects.toThrow();
+    await expect(quota.reserve('mock', BREVO_FREE_TIER_QUOTA)).rejects.toThrow();
     expect(await prisma.emailSendReservation.count()).toBe(0);
+  });
+
+  it('grants the runtime role EXECUTE only, on one function it cannot redefine', async () => {
+    const [grants] = await prisma.$queryRaw<
+      Array<{ execute: boolean; publicExecute: boolean; table: boolean; owner: string }>
+    >`
+      SELECT
+        has_function_privilege('qaflow_app', 'reserve_email_send(text,integer,integer)', 'EXECUTE') AS execute,
+        EXISTS (
+          SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          WHERE p.proname = 'reserve_email_send' AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+        ) AS "publicExecute",
+        has_table_privilege('qaflow_app', 'email_send_reservations', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS "table",
+        (SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'reserve_email_send') AS owner`;
+    expect(grants).toEqual({ execute: true, publicExecute: false, table: false, owner: 'qaflow' });
+
+    const functions = await prisma.$queryRaw<Array<{ name: string }>>`
+      SELECT proname AS name FROM pg_proc
+      WHERE pronamespace = 'public'::regnamespace AND prosrc ILIKE '%email_send_reservations%'`;
+    expect(functions.map((f) => f.name)).toEqual(['reserve_email_send']);
+
+    await expect(
+      asApp.$executeRawUnsafe(
+        `CREATE OR REPLACE FUNCTION reserve_email_send(p_provider TEXT, p_limit INTEGER, p_window_seconds INTEGER)
+         RETURNS TABLE (granted BOOLEAN, "retryAt" TIMESTAMPTZ) LANGUAGE sql AS $$ SELECT TRUE, NULL::timestamptz $$`,
+      ),
+    ).rejects.toThrow(/must be owner|permission denied/);
   });
 });

@@ -5,6 +5,7 @@ import {
   BrevoEmailAdapter,
   HttpRequest,
   HttpResponse,
+  fetchTransport,
 } from '../src/integrations/email-brevo/brevo-email.adapter';
 import { EmailSendQuotaRepository } from '../src/modules/notifications/email-send-quota.repository';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
@@ -94,6 +95,7 @@ describe('notification outbox with the Brevo send quota', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   afterAll(async () => {
@@ -177,6 +179,34 @@ describe('notification outbox with the Brevo send quota', () => {
     expect(deferred.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
     expect(transport).toHaveBeenCalledTimes(1);
     expect(await notifications.drainOutbox()).toMatchObject({ claimed: 0 });
+  });
+
+  it('sends a 2xx with an oversized body once: sent, no id, never retried', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(1024));
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => controller.enqueue(chunk),
+        cancel: () => {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(endless, { status: 201 })));
+    transport.mockImplementationOnce((req) => fetchTransport(req));
+
+    const id = await assignDefect();
+    expect(await row(id)).toMatchObject({
+      status: 'sent',
+      providerMessageId: null,
+      attempts: 1,
+      failureReason: null,
+    });
+    expect(cancelled).toBe(true);
+    expect(await notifications.drainOutbox()).toMatchObject({ claimed: 0 });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await reservations()).toBe(1);
   });
 
   it('fails closed when the quota cannot be read', async () => {

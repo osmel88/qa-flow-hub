@@ -9,6 +9,8 @@ import {
   HttpRequest,
   HttpResponse,
   HttpTransport,
+  MAX_BODY_BYTES,
+  readBounded,
 } from './brevo-email.adapter';
 import { BrevoConfig } from './brevo.config';
 
@@ -36,6 +38,33 @@ const answer = (status: number, body: unknown = {}): HttpResponse => ({
   status,
   text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)),
 });
+
+/**
+ * A fake response stream: serves `chunks` one per pull, then either ends or,
+ * with `forever`, keeps serving the last one. Records pulls and cancellation.
+ */
+const body = (chunks: Array<string | Uint8Array>, mode: 'end' | 'forever' | 'stall' = 'end') => {
+  const bytes = chunks.map((c) => (typeof c === 'string' ? new TextEncoder().encode(c) : c));
+  const seen = { pulls: 0, cancelled: false };
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        seen.pulls += 1;
+        const next = bytes[seen.pulls - 1];
+        if (next !== undefined) controller.enqueue(next);
+        else if (mode === 'forever') controller.enqueue(bytes[bytes.length - 1]!);
+        else if (mode === 'stall') return new Promise<void>(() => undefined);
+        else controller.close();
+        return undefined;
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { stream, seen };
+};
 
 /** Everything sensitive a log line or an outcome must never carry. */
 const SENSITIVE = [FAKE_KEY, 'ada@customer.example.com', 'customer.example.com', 'SECRET-TOKEN'];
@@ -77,6 +106,7 @@ describe('BrevoEmailAdapter', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -229,6 +259,82 @@ describe('BrevoEmailAdapter', () => {
 
     await vi.advanceTimersByTimeAsync(config.timeoutMs);
     expect(await pending).toEqual({ accepted: true, messageId: null });
+  });
+
+  describe('readBounded', () => {
+    const live = () => new AbortController().signal;
+
+    it('joins a fragmented body, multi-byte characters split across chunks', async () => {
+      const euro = new TextEncoder().encode('{"a":"€"}');
+      const { stream, seen } = body([euro.slice(0, 6), euro.slice(6, 7), euro.slice(7)]);
+      expect(await readBounded(stream, MAX_BODY_BYTES, live())).toBe('{"a":"€"}');
+      expect(seen.cancelled).toBe(false);
+    });
+
+    it('reads a body of exactly the cap', async () => {
+      const { stream } = body(['x'.repeat(1024), 'x'.repeat(1024)]);
+      expect(await readBounded(stream, MAX_BODY_BYTES, live())).toHaveLength(2048);
+    });
+
+    it('cancels the stream as soon as the cap is passed, without reading the rest', async () => {
+      const { stream, seen } = body(['x'.repeat(512)], 'forever');
+      await expect(readBounded(stream, MAX_BODY_BYTES, live())).rejects.toThrow('too large');
+      expect(seen.cancelled).toBe(true);
+      expect(seen.pulls).toBe(5);
+    });
+
+    it('cancels a stalled stream when the deadline aborts', async () => {
+      const { stream, seen } = body(['{"messageId":'], 'stall');
+      const controller = new AbortController();
+      const reading = readBounded(stream, MAX_BODY_BYTES, controller.signal);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      controller.abort();
+      await expect(reading).rejects.toThrow('aborted');
+      expect(seen.cancelled).toBe(true);
+    });
+  });
+
+  describe('fetchTransport (global fetch faked)', () => {
+    const fakeFetch = (status: number, stream: ReadableStream<Uint8Array>) => {
+      const fetch = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(new Response(stream, { status })),
+      );
+      vi.stubGlobal('fetch', fetch);
+      return fetch;
+    };
+
+    it('reads an id from a normal body, posting once with redirects refused', async () => {
+      const fetch = fakeFetch(201, body([`{"messageId":"${BREVO_ID}"}`]).stream);
+      const outcome = await new BrevoEmailAdapter(config).send(message());
+      expect(outcome).toEqual({ accepted: true, messageId: BREVO_ID });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0]![0]).toBe('https://api.brevo.com/v3/smtp/email');
+      expect(fetch.mock.calls[0]![1]).toMatchObject({ method: 'POST', redirect: 'error' });
+    });
+
+    it('keeps a 2xx with an oversized body accepted, with no id, and stops reading', async () => {
+      const { stream, seen } = body(
+        [`{"messageId":"${BREVO_ID}","pad":"`, 'x'.repeat(700)],
+        'forever',
+      );
+      const fetch = fakeFetch(201, stream);
+      expect(await new BrevoEmailAdapter(config).send(message())).toEqual({
+        accepted: true,
+        messageId: null,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(seen.cancelled).toBe(true);
+      expect(seen.pulls).toBeLessThanOrEqual(5);
+    });
+
+    it('keeps a 2xx whose body stalls accepted at the deadline, cancelling the stream', async () => {
+      const { stream, seen } = body(['{"messageId":'], 'stall');
+      const fetch = fakeFetch(201, stream);
+      const outcome = await new BrevoEmailAdapter({ ...config, timeoutMs: 50 }).send(message());
+      expect(outcome).toEqual({ accepted: true, messageId: null });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(seen.cancelled).toBe(true);
+    });
   });
 
   it('refuses any sender other than the configured one, without calling Brevo', async () => {

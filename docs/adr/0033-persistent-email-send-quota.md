@@ -21,17 +21,23 @@ burst of timeouts — which Brevo may have accepted — overrun the cap.
   and RLS without a policy hides it anyway.
 - **One entry point.** `reserve_email_send(provider, limit, windowSeconds)`,
   `SECURITY DEFINER`, executable by `qaflow_app`:
-  1. takes `pg_advisory_xact_lock` on the provider, so every replica queues on
+  1. accepts only the authorised account and its policy (`brevo`, 300,
+     86 400 s), written as constants in the function body (migration
+     `20270829100000_email_send_quota_fixed_policy`); any other provider,
+     a higher or lower limit or another window raises before the lock, the
+     prune or the insert, so a caller cannot widen the quota. `qaflow_app`
+     does not own the function and cannot redefine it;
+  2. takes `pg_advisory_xact_lock` on the provider, so every replica queues on
      the same lock and two reservations never share the last slot;
-  2. reads `clock_timestamp()` after the lock: the database clock, the same
+  3. reads `clock_timestamp()` after the lock: the database clock, the same
      for every replica, and unaffected by a restart;
-  3. counts the rows in the closed window `[now − window, now]`; below the
+  4. counts the rows in the closed window `[now − window, now]`; below the
      limit it inserts one and grants, otherwise it returns `retryAt`, the
      moment the oldest counted row leaves the window (+1 ms);
-  4. prunes rows older than the window plus a day.
+  5. prunes rows older than the window plus a day.
      There is no read, reset or release function, and no endpoint.
-- **Policy.** `BrevoEmailAdapter.quota` is `{ limit: 300, windowSeconds:
-86 400 }`: at most 300 in _any_ rolling 24 h, stricter than a calendar day.
+- **Policy.** `BrevoEmailAdapter.quota`, equal to the database's, is 300 per
+  86 400 s: at most 300 in _any_ rolling 24 h, stricter than a calendar day.
   Adapters without `quota` (the mock) never reserve.
 - **Outbox.** `NotificationsService.attempt` reserves after the skip rules
   and before `send`. A reservation is never given back, so a timeout, a 5xx
@@ -49,8 +55,11 @@ email_quota_exhausted`; metric `quota_deferred`.
   (no `BREVO_BASE_URL`); requests use `redirect: 'error'`; the timeout covers
   the body read too (an accepted send whose body stalls keeps
   `accepted: true` with no id, instead of being retried into a duplicate);
-  `messageId` is kept only if it matches Brevo's `<local@…mailin.fr|brevo.com|
-sendinblue.com>` shape and a 2 KiB body cap, otherwise it is stored as null.
+  `fetchTransport` reads the body chunk by chunk and cancels the stream past
+  2048 bytes or on the deadline (`readBounded`), so it is never buffered
+  whole; `messageId` is kept only if it matches Brevo's
+  `<local@…mailin.fr|brevo.com|sendinblue.com>` shape, otherwise (or with an
+  oversized body) it is stored as null and the send still counts as accepted.
 
 ## Consequences
 

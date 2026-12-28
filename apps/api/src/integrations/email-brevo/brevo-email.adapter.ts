@@ -25,6 +25,49 @@ export interface HttpResponse {
 /** The only network seam: tests pass a fake, production would pass `fetch`. */
 export type HttpTransport = (request: HttpRequest) => Promise<HttpResponse>;
 
+/** Longest response body ever read; Brevo's answer is under 100 bytes. */
+export const MAX_BODY_BYTES = 2048;
+
+/**
+ * Reads at most `maxBytes` of `body`, chunk by chunk. Past the cap, or when
+ * `signal` aborts, it cancels the stream (closing the socket) and rejects, so
+ * an oversized or stalled answer is never buffered whole.
+ */
+export async function readBounded(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<string> {
+  if (body === null) return '';
+  const reader = body.getReader();
+  const cancel = (): void => {
+    reader.cancel().catch(() => undefined);
+  };
+  if (signal.aborted) {
+    cancel();
+    throw new Error('aborted');
+  }
+  signal.addEventListener('abort', cancel, { once: true });
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw new Error('aborted');
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        cancel();
+        throw new Error('body too large');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 export const fetchTransport: HttpTransport = async (request) => {
   const response = await fetch(request.url, {
     method: request.method,
@@ -33,13 +76,17 @@ export const fetchTransport: HttpTransport = async (request) => {
     redirect: request.redirect,
     signal: request.signal,
   });
-  return { status: response.status, text: () => response.text() };
+  return {
+    status: response.status,
+    text: () => readBounded(response.body, MAX_BODY_BYTES, request.signal),
+  };
 };
 
 /**
  * Brevo's free plan: 300 emails a day for the whole account. Enforced as at
  * most 300 reservations in any rolling 24 h window, which is stricter than a
- * calendar day and so never exceeds it.
+ * calendar day and so never exceeds it. The database owns this policy too:
+ * `reserve_email_send` refuses any other provider, limit or window.
  */
 export const BREVO_FREE_TIER_QUOTA: EmailSendQuotaPolicy = { limit: 300, windowSeconds: 86_400 };
 
@@ -50,9 +97,6 @@ export const BREVO_FREE_TIER_QUOTA: EmailSendQuotaPolicy = { limit: 300, windowS
  */
 const BREVO_MESSAGE_ID =
   /^<[0-9A-Za-z.-]{1,128}@(?:[0-9a-z-]{1,63}\.){0,4}(?:mailin\.fr|brevo\.com|sendinblue\.com)>$/;
-
-/** Longest 2xx body read; Brevo's is under 100 bytes. */
-const MAX_BODY_CHARS = 2048;
 
 /**
  * Failure reasons this adapter returns. Fixed codes on purpose: they are what
@@ -180,7 +224,7 @@ export class BrevoEmailAdapter implements EmailAdapter {
   private async messageIdOf(read: () => Promise<string>): Promise<string | null> {
     try {
       const text = await read();
-      if (text.length > MAX_BODY_CHARS) return null;
+      if (Buffer.byteLength(text) > MAX_BODY_BYTES) return null;
       const parsed: unknown = JSON.parse(text);
       if (typeof parsed === 'object' && parsed !== null && 'messageId' in parsed) {
         const { messageId } = parsed;

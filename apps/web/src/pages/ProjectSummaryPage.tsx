@@ -1,4 +1,4 @@
-import { plannedDatesInOrder } from '@qa-flow-hub/shared';
+import { plannedDatesInOrder, projectDeliveryOverdue } from '@qa-flow-hub/shared';
 import type { ProjectMemberView, ProjectView } from '@qa-flow-hub/shared';
 import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,6 +38,8 @@ export function ProjectSummaryPage(): React.JSX.Element {
   const project = useQuery({
     queryKey: ['project-summary', projectId],
     queryFn: () => projectsApi.get(projectId),
+    // Archiving and restoring happen on the list, so coming back reads them.
+    refetchOnMount: 'always',
   });
   const members = useQuery({
     queryKey: ['project-members', projectId],
@@ -182,6 +184,12 @@ function draftOf(project: ProjectView): PlanningDraft {
 
 const orNull = (value: string): string | null => (value === '' ? null : value);
 
+/** The viewer's calendar day, `YYYY-MM-DD`, the same form as planned days. */
+export function localCalendarDay(now: Date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /**
  * The lead and the planned days. Dates are calendar days shown as stored
  * (`YYYY-MM-DD`), never converted through a time zone. The lead is chosen
@@ -241,6 +249,12 @@ function PlanningSection({
       <h2 id="project-planning">{t('projects.planning')}</h2>
       {draft === null ? (
         <>
+          {projectDeliveryOverdue(project, localCalendarDay()) && (
+            <p className="callout" role="alert">
+              <strong>{t('projects.deliveryOverdue')}</strong>{' '}
+              {t('projects.deliveryOverdueDetail', { date: project.plannedDeliveryDate ?? '' })}
+            </p>
+          )}
           <dl className="details">
             <dt>{t('projects.lead')}</dt>
             <dd>

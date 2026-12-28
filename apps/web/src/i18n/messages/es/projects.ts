@@ -61,6 +61,9 @@ export const projects: Partial<Record<keyof typeof source, string>> = {
   'projects.plannedStartDate': 'Inicio planificado',
   'projects.plannedDeliveryDate': 'Entrega planificada',
   'projects.noDate': 'Sin fecha',
+  'projects.deliveryOverdue': 'Entrega vencida.',
+  'projects.deliveryOverdueDetail':
+    'La entrega planificada ({date}) ya pasó y el proyecto sigue activo.',
   'projects.editPlanning': 'Editar planificación',
   'projects.savePlanning': 'Guardar planificación',
   'projects.clearPlanning': 'Limpiar campos',

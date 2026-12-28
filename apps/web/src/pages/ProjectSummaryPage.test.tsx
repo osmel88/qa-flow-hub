@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/http-client';
 import { LOCALE_STORAGE_KEY } from '../i18n/locales';
 import { renderScreen } from '../test/render';
-import { ProjectSummaryPage, participants } from './ProjectSummaryPage';
+import { ProjectSummaryPage, localCalendarDay, participants } from './ProjectSummaryPage';
 
 const get = vi.fn();
 const members = vi.fn();
@@ -358,6 +358,103 @@ describe('ProjectSummaryPage', () => {
       expect(within(section).getAllByText('Sin fecha')).toHaveLength(2);
       expect(within(section).getByText('Responsable del proyecto')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Editar planificación' })).toBeInTheDocument();
+    });
+  });
+
+  describe('delivery overdue', () => {
+    // Only the clock is faked: 15 March 2026, 00:30 local time.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 2, 15, 0, 30));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const withDelivery = (
+      plannedDeliveryDate: string | null,
+      status: ProjectView['status'] = 'active',
+    ) =>
+      get.mockResolvedValue({
+        ...project,
+        status,
+        archivedAt: status === 'archived' ? '2026-03-10T00:00:00Z' : null,
+        plannedDeliveryDate,
+      });
+
+    it('reads the viewer calendar day, not the UTC one', () => {
+      expect(localCalendarDay(new Date(2026, 2, 15, 0, 30))).toBe('2026-03-15');
+      expect(localCalendarDay(new Date(2026, 0, 1, 23, 59))).toBe('2026-01-01');
+    });
+
+    it('warns when an active project is past its planned delivery', async () => {
+      withDelivery('2026-03-14');
+      renderSummary();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Delivery overdue. The planned delivery (2026-03-14) has passed and the project is still active.',
+      );
+      expect(within(screen.getByRole('region', { name: 'Planning' })).getByRole('alert')).toBe(
+        alert,
+      );
+    });
+
+    it.each([
+      ['without a delivery day', null],
+      ['on the delivery day', '2026-03-15'],
+      ['before the delivery day', '2026-04-01'],
+    ])('does not warn %s', async (_case, date) => {
+      withDelivery(date);
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('does not warn on an archived project', async () => {
+      withDelivery('2026-03-01', 'archived');
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Planning' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('goes away once the delivery is moved to a later day', async () => {
+      state.granted = ['members.read', 'project.manage'];
+      withDelivery('2026-03-14');
+      update.mockResolvedValue({ ...project, plannedDeliveryDate: '2026-03-20' });
+      const user = userEvent.setup();
+      renderSummary();
+
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Edit planning' }));
+      fireEvent.change(screen.getByLabelText('Planned delivery'), {
+        target: { value: '2026-03-20' },
+      });
+      await user.click(screen.getByRole('button', { name: 'Save planning' }));
+
+      expect(await screen.findByText('2026-03-20')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows the same warning to a member who can only read the project', async () => {
+      state.granted = [];
+      withDelivery('2026-03-14');
+      renderSummary();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Delivery overdue.');
+      expect(screen.queryByRole('button', { name: 'Edit planning' })).not.toBeInTheDocument();
+    });
+
+    it('is translated into Spanish', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      withDelivery('2026-03-14');
+      renderSummary();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Entrega vencida. La entrega planificada (2026-03-14) ya pasó y el proyecto sigue activo.',
+      );
     });
   });
 

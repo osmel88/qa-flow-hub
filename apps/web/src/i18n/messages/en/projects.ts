@@ -57,6 +57,9 @@ export const projects = {
   'projects.plannedStartDate': 'Planned start',
   'projects.plannedDeliveryDate': 'Planned delivery',
   'projects.noDate': 'No date',
+  'projects.deliveryOverdue': 'Delivery overdue.',
+  'projects.deliveryOverdueDetail':
+    'The planned delivery ({date}) has passed and the project is still active.',
   'projects.editPlanning': 'Edit planning',
   'projects.savePlanning': 'Save planning',
   'projects.clearPlanning': 'Clear fields',

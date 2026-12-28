@@ -67,6 +67,23 @@ export function plannedDatesInOrder(value: {
 }
 
 /**
+ * Whether an active project's planned delivery day is already past. Both are
+ * calendar days (`YYYY-MM-DD`, compared as text): `today` is the viewer's own
+ * day, so no time zone moves either. Delivery today is not overdue yet, and an
+ * archived project or one without a delivery day never is.
+ */
+export function projectDeliveryOverdue(
+  project: { status: (typeof PROJECT_STATUSES)[number]; plannedDeliveryDate: string | null },
+  today: string,
+): boolean {
+  return (
+    project.status === 'active' &&
+    project.plannedDeliveryDate !== null &&
+    project.plannedDeliveryDate < today
+  );
+}
+
+/**
  * The planning fields are optional and `null` clears them. `leadId` must be a
  * member who can already see the project: naming a lead never grants access.
  */

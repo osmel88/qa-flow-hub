@@ -16,6 +16,7 @@ export interface ReleaseFilters {
   projectId: string;
   status?: ReleaseStatus;
   search?: string;
+  sort?: 'created' | 'target_date';
 }
 
 export type StatusCounts = Record<TestResultStatus, number>;
@@ -93,7 +94,10 @@ export class ReleasesRepository extends TenantAwareRepository {
       this.prisma.release.findMany({
         where,
         include: RUN_COUNT,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy:
+          filters.sort === 'target_date'
+            ? [{ targetDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }]
+            : [{ createdAt: 'desc' }, { id: 'desc' }],
         ...this.page(query),
       }),
       this.prisma.release.count({ where }),

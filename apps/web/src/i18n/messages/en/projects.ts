@@ -72,4 +72,14 @@ export const projects = {
     'Not available: your role in this project cannot see its work items.',
   'projects.progressExplanation':
     'Done work items over all work items of this project, of every type, except cancelled and deleted ones. Reopened items count as pending.',
+  'projects.milestones': 'Milestones',
+  'projects.milestone': 'Release',
+  'projects.milestoneTargetDate': 'Target date',
+  'projects.noMilestones': 'No milestones',
+  'projects.milestonesUnavailable':
+    'Not available: your role in this project cannot see its releases.',
+  'projects.milestonesShown': 'Showing the {shown} nearest of {total}.',
+  'projects.milestonesExplanation':
+    'The releases of this project, nearest target date first; those without a date last.',
+  'projects.manageReleases': 'Manage releases',
 } as const;

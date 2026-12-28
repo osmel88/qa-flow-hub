@@ -93,6 +93,11 @@ export const listReleasesQuerySchema = paginationQuerySchema.extend({
   projectId: z.string().min(1),
   status: z.enum(RELEASE_STATUSES).optional(),
   search: z.string().trim().min(1).max(120).optional(),
+  /**
+   * `created` (default): newest first. `target_date`: nearest planned target
+   * day first, releases without one last; the project summary lists them so.
+   */
+  sort: z.enum(['created', 'target_date']).optional(),
 });
 export type ListReleasesQuery = z.infer<typeof listReleasesQuerySchema>;
 

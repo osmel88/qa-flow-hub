@@ -296,6 +296,12 @@ archived projects are read-only; every change is an audited `role_change`.
   the project it already reads (`GET /projects/:id`): an active project whose
   planned delivery day is before the viewer's calendar day. It needs no
   permission beyond seeing the project and calls nothing else.
+- The "Milestones" block of the summary lists the project's releases (the
+  only per-project entity with a status and a target date; test run
+  milestones are free labels) through `GET /releases?sort=target_date`
+  (`releases.read`, project-scoped, paginated): nearest target day first,
+  undated last. Without `releases.read` the Web shows "Not available" without
+  asking; "Manage releases" opens the Releases screen with `releases.manage`.
 - Overrides can only be set for a member who can see the project (409
   otherwise), and work (defects, run cases) can only be assigned to such a
   member (400), so a notification never names a project to a person who cannot

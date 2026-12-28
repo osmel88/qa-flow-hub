@@ -98,6 +98,7 @@ export class ReleasesService {
       projectId,
       ...(query.status === undefined ? {} : { status: query.status }),
       ...(query.search === undefined ? {} : { search: query.search }),
+      ...(query.sort === undefined ? {} : { sort: query.sort }),
     });
     return { data: page.data.map(toReleaseView), meta: page.meta };
   }

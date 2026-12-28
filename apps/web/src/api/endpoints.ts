@@ -798,9 +798,16 @@ export const automationApi = {
     apiFetch<IngestionReportView[]>(`/projects/${projectId}/ingestion-reports`),
 };
 
+export const MILESTONES_SHOWN = 20;
+
 export const releasesApi = {
   list: (params: Omit<ListReleasesQuery, 'page' | 'pageSize'>) =>
     apiFetch<Paginated<ReleaseView>>(`/releases${query({ ...params, pageSize: 100 })}`),
+  /** The project summary's milestones: the nearest planned releases first. */
+  milestones: (projectId: string) =>
+    apiFetch<Paginated<ReleaseView>>(
+      `/releases${query({ projectId, sort: 'target_date', pageSize: MILESTONES_SHOWN })}`,
+    ),
   get: (id: string) => apiFetch<ReleaseView>(`/releases/${id}`),
   readiness: (id: string) => apiFetch<ReleaseReadinessView>(`/releases/${id}/readiness`),
   snapshots: (id: string) =>

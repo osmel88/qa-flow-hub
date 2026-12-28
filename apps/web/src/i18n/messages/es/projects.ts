@@ -78,4 +78,14 @@ export const projects: Partial<Record<keyof typeof source, string>> = {
     'No disponible: tu rol en este proyecto no permite ver sus elementos de trabajo.',
   'projects.progressExplanation':
     'Elementos de trabajo terminados sobre todos los del proyecto, de cualquier tipo, salvo los cancelados y eliminados. Los reabiertos cuentan como pendientes.',
+  'projects.milestones': 'Hitos',
+  'projects.milestone': 'Release',
+  'projects.milestoneTargetDate': 'Fecha prevista',
+  'projects.noMilestones': 'Sin hitos',
+  'projects.milestonesUnavailable':
+    'No disponible: tu rol en este proyecto no permite ver sus releases.',
+  'projects.milestonesShown': 'Se muestran los {shown} más próximos de {total}.',
+  'projects.milestonesExplanation':
+    'Las releases de este proyecto, primero la fecha prevista más próxima; las que no tienen fecha, al final.',
+  'projects.manageReleases': 'Gestionar releases',
 };

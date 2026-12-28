@@ -442,4 +442,98 @@ describe('Project list filters', () => {
     expect(denied.body).not.toMatch(/"total"|"done"/);
     expect((await get('/api/v1/work-items/progress')).statusCode).toBe(400);
   });
+
+  it('lists the releases of one visible project as milestones, nearest target day first', async () => {
+    const { adminProjectId } = await setup();
+    const tester = await acme.addMember('tester');
+    type Page = {
+      data: Array<{ name: string; status: string; targetDate: string | null }>;
+      meta: { total: number };
+    };
+    const milestonesOf = async (
+      projectId: string,
+      account: TestAccount = acme.owner,
+      workspace: TestWorkspace = acme,
+    ) =>
+      ok<Page>(
+        await get(`/api/v1/releases?projectId=${projectId}&sort=target_date`, account, workspace),
+      );
+    const createRelease = async (
+      name: string,
+      version: string,
+      targetDate?: string,
+      projectId = acme.projectId,
+      workspace: TestWorkspace = acme,
+    ) =>
+      ok<{ id: string }>(
+        await post(
+          '/api/v1/releases',
+          { projectId, name, version, ...(targetDate === undefined ? {} : { targetDate }) },
+          workspace.owner,
+          workspace,
+        ),
+        201,
+      ).id;
+
+    // Empty project: an empty page, not an error.
+    expect(await milestonesOf(acme.projectId)).toMatchObject({ data: [], meta: { total: 0 } });
+
+    await createRelease('Someday', '9.0.0');
+    await createRelease('Summer', '2.1.0', '2026-06-30');
+    const spring = await createRelease('Spring', '2.0.0', '2026-04-01');
+    ok(await post(`/api/v1/releases/${spring}/start`, {}));
+    await createRelease('Other project', '1.0.0', '2026-01-01', adminProjectId);
+    await createRelease('Globex', '1.0.0', '2026-01-01', globex.projectId, globex);
+
+    const sorted = await milestonesOf(acme.projectId);
+    expect(sorted.data.map(({ name, status, targetDate }) => [name, status, targetDate])).toEqual([
+      ['Spring', 'in_progress', '2026-04-01'],
+      ['Summer', 'planned', '2026-06-30'],
+      ['Someday', 'planned', null],
+    ]);
+    expect(sorted.meta.total).toBe(3);
+    // The default order of the Releases screen is unchanged: newest first.
+    expect(
+      ok<Page>(await get(`/api/v1/releases?projectId=${acme.projectId}`)).data.map((r) => r.name),
+    ).toEqual(['Spring', 'Summer', 'Someday']);
+    expect(
+      ok<Page>(
+        await get(`/api/v1/releases?projectId=${acme.projectId}&sort=target_date&pageSize=2`),
+      ),
+    ).toMatchObject({ data: [{ name: 'Spring' }, { name: 'Summer' }], meta: { total: 3 } });
+
+    // Another project and another organization keep their own releases.
+    expect((await milestonesOf(adminProjectId)).data.map((r) => r.name)).toEqual(['Other project']);
+    expect(
+      (await milestonesOf(globex.projectId, globex.owner, globex)).data.map((r) => r.name),
+    ).toEqual(['Globex']);
+    const foreign = await get(
+      `/api/v1/releases?projectId=${acme.projectId}&sort=target_date`,
+      globex.owner,
+      globex,
+    );
+    expect(foreign.body).not.toMatch(/Spring|Summer|Someday/);
+
+    // A tester reads them in a visible project only, and not without releases.read.
+    expect((await milestonesOf(acme.projectId, tester)).meta.total).toBe(3);
+    expect(
+      (await get(`/api/v1/releases?projectId=${adminProjectId}&sort=target_date`, tester)).body,
+    ).not.toMatch(/Other project/);
+    ok(
+      await request(
+        'PUT',
+        `/api/v1/projects/${acme.projectId}/permissions/members/${tester.userId}`,
+        as(acme.owner, { overrides: [{ permission: 'releases.read', effect: 'revoke' }] }),
+      ),
+    );
+    const denied = await get(
+      `/api/v1/releases?projectId=${acme.projectId}&sort=target_date`,
+      tester,
+    );
+    expect(denied.statusCode).toBe(403);
+    expect(denied.body).not.toMatch(/Spring|Summer|Someday/);
+    expect(
+      (await get(`/api/v1/releases?projectId=${acme.projectId}&sort=soonest`)).statusCode,
+    ).toBe(400);
+  });
 });

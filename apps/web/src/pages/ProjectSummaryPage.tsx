@@ -4,7 +4,7 @@ import { Badge, Button, DataState, SelectField, TextField } from '@qa-flow-hub/u
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { projectsApi, workItemsApi } from '../api/endpoints';
+import { projectsApi, releasesApi, workItemsApi } from '../api/endpoints';
 import { ApiError } from '../api/http-client';
 import { PageHeader } from '../components/PageHeader';
 import { humanize, toneFor } from '../components/status';
@@ -121,6 +121,14 @@ export function ProjectSummaryPage(): React.JSX.Element {
               project={project.data}
               team={team}
               canEdit={can('project.manage') && project.data.status === 'active'}
+            />
+
+            <MilestonesSection
+              projectId={projectId}
+              canRead={can('releases.read')}
+              canManage={can('releases.manage')}
+              permissionsPending={permissionsPending}
+              onManage={() => open('/releases')}
             />
 
             <section className="card" aria-labelledby="project-team">
@@ -388,6 +396,88 @@ function ProgressSection({
             ))}
           <p className="muted">{t('projects.progressExplanation')}</p>
         </DataState>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The project's milestones are its releases, the one dated, stated entity
+ * per project (test run milestones are free labels without either). Read-only:
+ * `GET /releases` with `releases.read`, nearest target day first; managing
+ * them stays on the Releases screen, offered with `releases.manage`.
+ */
+function MilestonesSection({
+  projectId,
+  canRead,
+  canManage,
+  permissionsPending,
+  onManage,
+}: {
+  projectId: string;
+  canRead: boolean;
+  canManage: boolean;
+  permissionsPending: boolean;
+  onManage: () => void;
+}): React.JSX.Element {
+  const milestones = useQuery({
+    queryKey: ['releases', 'milestones', projectId],
+    queryFn: () => releasesApi.milestones(projectId),
+    enabled: canRead,
+  });
+  const rows = milestones.data?.data ?? [];
+  const total = milestones.data?.meta.total ?? 0;
+
+  return (
+    <section className="card" aria-labelledby="project-milestones">
+      <h2 id="project-milestones">{t('projects.milestones')}</h2>
+      {permissionsPending ? null : !canRead ? (
+        <p className="muted">{t('projects.milestonesUnavailable')}</p>
+      ) : (
+        <DataState
+          isPending={milestones.isPending}
+          error={milestones.error}
+          isEmpty={rows.length === 0}
+          emptyMessage={t('projects.noMilestones')}
+        >
+          <div className="table-scroll-x">
+            <table className="table">
+              <caption className="visually-hidden">{t('projects.milestones')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('projects.milestone')}</th>
+                  <th scope="col">{t('projects.status')}</th>
+                  <th scope="col">{t('projects.milestoneTargetDate')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((release) => (
+                  <tr key={release.id}>
+                    <td>
+                      {release.name}
+                      <p className="muted">{release.version}</p>
+                    </td>
+                    <td>
+                      <Badge tone={toneFor(release.status)}>{humanize(release.status)}</Badge>
+                    </td>
+                    <td>
+                      {release.targetDate ?? <span className="muted">{t('projects.noDate')}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {total > rows.length && (
+            <p className="muted">{t('projects.milestonesShown', { shown: rows.length, total })}</p>
+          )}
+        </DataState>
+      )}
+      <p className="muted">{t('projects.milestonesExplanation')}</p>
+      {canManage && (
+        <Button variant="secondary" onClick={onManage}>
+          {t('projects.manageReleases')}
+        </Button>
       )}
     </section>
   );

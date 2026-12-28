@@ -1,4 +1,4 @@
-import type { Permission, ProjectMemberView, ProjectView } from '@qa-flow-hub/shared';
+import type { Permission, ProjectMemberView, ProjectView, ReleaseView } from '@qa-flow-hub/shared';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
@@ -12,6 +12,7 @@ const get = vi.fn();
 const members = vi.fn();
 const update = vi.fn();
 const progress = vi.fn();
+const milestones = vi.fn();
 const selectProject = vi.fn();
 const state: { granted: Permission[] } = { granted: [] };
 
@@ -73,6 +74,9 @@ vi.mock('../api/endpoints', () => ({
   workItemsApi: {
     progress: (...args: unknown[]) => progress(...args) as unknown,
   },
+  releasesApi: {
+    milestones: (...args: unknown[]) => milestones(...args) as unknown,
+  },
 }));
 
 vi.mock('../project/project-context', () => ({
@@ -92,6 +96,7 @@ function renderSummary() {
       <Route path="/projects/:projectId" element={<ProjectSummaryPage />} />
       <Route path="/project-access" element={<p>access screen</p>} />
       <Route path="/work-items" element={<p>work items screen</p>} />
+      <Route path="/releases" element={<p>releases screen</p>} />
     </Routes>,
     '/projects/proj_1',
   );
@@ -105,9 +110,36 @@ const counts = (done: number, pending: number) => ({
   percent: done + pending === 0 ? null : Math.floor((done * 100) / (done + pending)),
 });
 
+function release(overrides: Partial<ReleaseView>): ReleaseView {
+  return {
+    id: 'rel_x',
+    projectId: 'proj_1',
+    name: 'Release',
+    version: '1.0.0',
+    tag: null,
+    description: null,
+    status: 'planned',
+    startDate: null,
+    targetDate: null,
+    releasedAt: null,
+    archivedAt: null,
+    createdById: null,
+    createdAt: '2026-01-01T10:00:00.000Z',
+    updatedAt: '2026-01-01T10:00:00.000Z',
+    runCount: 0,
+    ...overrides,
+  };
+}
+
+const page = (data: ReleaseView[], total = data.length) => ({
+  data,
+  meta: { page: 1, pageSize: 20, total },
+});
+
 beforeEach(() => {
   get.mockResolvedValue(project);
   progress.mockResolvedValue(counts(0, 0));
+  milestones.mockResolvedValue(page([]));
   members.mockResolvedValue({ data: team, meta: { page: 1, pageSize: 100, total: 3 } });
   state.granted = ['members.read', 'work_items.write'];
 });
@@ -455,6 +487,135 @@ describe('ProjectSummaryPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Entrega vencida. La entrega planificada (2026-03-14) ya pasó y el proyecto sigue activo.',
       );
+    });
+  });
+
+  describe('milestones', () => {
+    const section = () => screen.getByRole('region', { name: 'Milestones' });
+
+    beforeEach(() => {
+      state.granted = ['releases.read'];
+    });
+
+    it('lists the releases of the project in the order the API sorts them', async () => {
+      milestones.mockResolvedValue(
+        page([
+          release({
+            id: 'r1',
+            name: 'Spring',
+            version: '2.0.0',
+            status: 'in_progress',
+            targetDate: '2026-04-01',
+          }),
+          release({
+            id: 'r2',
+            name: 'Summer',
+            version: '2.1.0',
+            status: 'planned',
+            targetDate: '2026-06-30',
+          }),
+          release({ id: 'r3', name: 'Someday', version: '3.0.0', status: 'planned' }),
+        ]),
+      );
+      renderSummary();
+
+      const table = await within(
+        await screen.findByRole('region', { name: 'Milestones' }),
+      ).findByRole('table');
+      expect(milestones).toHaveBeenCalledWith('proj_1');
+      const rows = within(table).getAllByRole('row').slice(1);
+      expect(rows.map((row) => within(row).getAllByRole('cell')[0]?.textContent)).toEqual([
+        'Spring2.0.0',
+        'Summer2.1.0',
+        'Someday3.0.0',
+      ]);
+      expect(within(rows[0]!).getByText('2026-04-01')).toBeInTheDocument();
+      expect(within(rows[0]!).getByText('in progress')).toBeInTheDocument();
+      expect(within(rows[2]!).getByText('No date')).toBeInTheDocument();
+      expect(within(section()).queryByText(/Showing the/)).not.toBeInTheDocument();
+    });
+
+    it('says how many are shown when the project has more', async () => {
+      milestones.mockResolvedValue(page([release({ id: 'r1', name: 'Spring' })], 21));
+      renderSummary();
+
+      expect(await screen.findByText('Showing the 1 nearest of 21.')).toBeInTheDocument();
+    });
+
+    it('says there are no milestones when the project has none', async () => {
+      renderSummary();
+
+      expect(
+        await within(await screen.findByRole('region', { name: 'Milestones' })).findByText(
+          'No milestones',
+        ),
+      ).toBeInTheDocument();
+      expect(within(section()).queryByText(/Not available/)).not.toBeInTheDocument();
+    });
+
+    it('shows not available without releases.read and asks for nothing', async () => {
+      state.granted = [];
+      renderSummary();
+
+      await screen.findByRole('heading', { name: 'Milestones' });
+      expect(
+        within(section()).getByText(
+          'Not available: your role in this project cannot see its releases.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(section()).queryByText('No milestones')).not.toBeInTheDocument();
+      expect(milestones).not.toHaveBeenCalled();
+    });
+
+    it('shows the API error instead of an empty list', async () => {
+      milestones.mockRejectedValue(new ApiError(500, 'INTERNAL', 'Releases are down'));
+      renderSummary();
+
+      expect(await screen.findByText('Releases are down')).toBeInTheDocument();
+      expect(within(section()).queryByText('No milestones')).not.toBeInTheDocument();
+    });
+
+    it('opens the existing Releases screen only with releases.manage', async () => {
+      renderSummary();
+      await screen.findByText('No milestones');
+      expect(screen.queryByRole('button', { name: 'Manage releases' })).not.toBeInTheDocument();
+    });
+
+    it('opens the existing Releases screen on this project', async () => {
+      state.granted = ['releases.read', 'releases.manage'];
+      const user = userEvent.setup();
+      renderSummary();
+
+      await user.click(await screen.findByRole('button', { name: 'Manage releases' }));
+      expect(selectProject).toHaveBeenCalledWith('proj_1');
+      expect(await screen.findByText('releases screen')).toBeInTheDocument();
+    });
+
+    it('is translated into Spanish', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      state.granted = ['releases.read', 'releases.manage'];
+      milestones.mockResolvedValue(page([release({ id: 'r3', name: 'Someday' })]));
+      renderSummary();
+
+      const hitos = await screen.findByRole('region', { name: 'Hitos' });
+      expect(await within(hitos).findByText('Sin fecha')).toBeInTheDocument();
+      expect(within(hitos).getByText('Fecha prevista')).toBeInTheDocument();
+      expect(within(hitos).getByRole('button', { name: 'Gestionar releases' })).toBeInTheDocument();
+    });
+
+    it('is translated into Spanish when empty and when not available', async () => {
+      localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+      const view = renderSummary();
+      expect(await screen.findByText('Sin hitos')).toBeInTheDocument();
+      view.unmount();
+
+      state.granted = [];
+      renderSummary();
+      expect(
+        await screen.findByText(
+          'No disponible: tu rol en este proyecto no permite ver sus releases.',
+        ),
+      ).toBeInTheDocument();
     });
   });
 

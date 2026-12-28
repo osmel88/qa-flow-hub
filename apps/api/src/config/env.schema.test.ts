@@ -24,9 +24,22 @@ describe('validateEnv', () => {
 
   it('serves the documentation in development and hides it in production', () => {
     expect(validateEnv(production).SWAGGER_ENABLED).toBe(false);
-    expect(
-      validateEnv({ ...production, SWAGGER_ENABLED: 'true' }).SWAGGER_ENABLED,
-    ).toBe(true);
+    expect(validateEnv({ ...production, SWAGGER_ENABLED: 'true' }).SWAGGER_ENABLED).toBe(true);
+  });
+
+  it('keeps email on the mock and refuses Brevo until real delivery is unblocked', () => {
+    expect(validateEnv({ ...validEnv }).EMAIL_PROVIDER).toBe('mock');
+    expect(validateEnv(production).EMAIL_PROVIDER).toBe('mock');
+    for (const env of [validEnv, production]) {
+      expect(() =>
+        validateEnv({
+          ...env,
+          EMAIL_PROVIDER: 'brevo',
+          BREVO_API_KEY: 'xkeysib-not-a-real-key-000',
+        }),
+      ).toThrow(/EMAIL_PROVIDER=brevo is not available yet/);
+    }
+    expect(() => validateEnv({ ...validEnv, EMAIL_PROVIDER: 'smtp' })).toThrow(/EMAIL_PROVIDER/);
   });
 
   it('refuses a wildcard CORS origin in production because CORS carries credentials', () => {
@@ -76,12 +89,12 @@ describe('validateEnv', () => {
     });
 
     it('refuses the development MFA key and weak MFA keys in production', () => {
-      expect(() =>
-        validateEnv({ ...production, MFA_ENCRYPTION_KEY: undefined }),
-      ).toThrow(/MFA_ENCRYPTION_KEY/);
-      expect(() =>
-        validateEnv({ ...production, MFA_ENCRYPTION_KEY: 'a'.repeat(40) }),
-      ).toThrow(/MFA_ENCRYPTION_KEY/);
+      expect(() => validateEnv({ ...production, MFA_ENCRYPTION_KEY: undefined })).toThrow(
+        /MFA_ENCRYPTION_KEY/,
+      );
+      expect(() => validateEnv({ ...production, MFA_ENCRYPTION_KEY: 'a'.repeat(40) })).toThrow(
+        /MFA_ENCRYPTION_KEY/,
+      );
     });
 
     it('refuses the same secret for access and refresh tokens', () => {

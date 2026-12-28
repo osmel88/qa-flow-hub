@@ -184,6 +184,38 @@ describe('notification outbox', () => {
       expect(await notifications.drainOutbox()).toMatchObject({ claimed: 0 });
     });
 
+    it('stores a fixed code, never the text, when an adapter throws', async () => {
+      vi.spyOn(outbox, 'send').mockRejectedValueOnce(
+        new Error('POST https://api.example/x api-key=SECRET to=ada@example.test'),
+      );
+      const id = await assignDefect();
+      const row = await prisma.notification.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ status: 'failed', failureReason: 'provider_error' });
+      expect(row.nextAttemptAt).not.toBeNull();
+      expect(JSON.stringify(row)).not.toContain('SECRET');
+    });
+
+    it('never retries a provider refusal, but retries rate limits and timeouts', async () => {
+      for (const [reason, retried] of [
+        ['provider_rejected', false],
+        ['provider_auth_failed', false],
+        ['sender_not_allowed', false],
+        ['provider_rate_limited', true],
+        ['provider_quota_exceeded', true],
+        ['provider_timeout', true],
+      ] as const) {
+        vi.spyOn(outbox, 'send').mockResolvedValueOnce({
+          accepted: false,
+          messageId: null,
+          reason,
+        });
+        const id = await assignDefect();
+        const row = await prisma.notification.findUniqueOrThrow({ where: { id } });
+        expect(row.failureReason, reason).toBe(reason);
+        expect(row.nextAttemptAt === null, reason).toBe(!retried);
+      }
+    });
+
     it('gives up on a stored payload that no longer matches its template', async () => {
       transientOnce();
       const id = await assignDefect();

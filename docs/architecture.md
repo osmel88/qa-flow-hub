@@ -130,14 +130,14 @@ makes it possible to enable later without a data model change.
 
 ## Extension points
 
-| Point                         | Contract                                      | MVP implementation                                                                                          |
-| ----------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Issue trackers                | `IssueTrackerAdapter`                         | No-op; raises `INTEGRATION_NOT_CONFIGURED`                                                                  |
-| Test management import/export | `TestManagementAdapter`                       | No-op                                                                                                       |
-| Automation providers          | `AutomationProviderAdapter`                   | No-op                                                                                                       |
-| External identity             | `IntegrationConnection` + `ExternalReference` | Tables and contracts only                                                                                   |
-| Email                         | `EmailAdapter` (`send(EmailMessage)`)         | `MockEmailAdapter` (S2-F6): in-memory capture, deterministic ids, `+bounce`/`+defer` failures; no real mail |
-| File storage                  | `StorageProvider` (`put/get/head/delete`)     | `LocalStorageProvider` (S2-F7): disk under `STORAGE_LOCAL_ROOT`; `MemoryStorageProvider` for tests          |
+| Point                         | Contract                                      | MVP implementation                                                                                                                                                  |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Issue trackers                | `IssueTrackerAdapter`                         | No-op; raises `INTEGRATION_NOT_CONFIGURED`                                                                                                                          |
+| Test management import/export | `TestManagementAdapter`                       | No-op                                                                                                                                                               |
+| Automation providers          | `AutomationProviderAdapter`                   | No-op                                                                                                                                                               |
+| External identity             | `IntegrationConnection` + `ExternalReference` | Tables and contracts only                                                                                                                                           |
+| Email                         | `EmailAdapter` (`send(EmailMessage)`)         | `MockEmailAdapter` (S2-F6): in-memory capture, deterministic ids, `+bounce`/`+defer` failures; no real mail. `BrevoEmailAdapter` exists but is not bound (ADR 0032) |
+| File storage                  | `StorageProvider` (`put/get/head/delete`)     | `LocalStorageProvider` (S2-F7): disk under `STORAGE_LOCAL_ROOT`; `MemoryStorageProvider` for tests                                                                  |
 
 ## Notifications (S2-F6)
 

@@ -86,11 +86,12 @@ export const envSchema = z
     WEB_BASE_URL: z.string().url().default('http://localhost:5173'),
 
     /**
-     * Email delivery. `mock` is the only provider today: it captures messages
-     * in memory and never opens a socket. A real provider arrives as a new value
-     * here plus one adapter class; no business module reads this.
+     * Email delivery. `mock` (the default) captures messages in memory and
+     * never opens a socket. `brevo` is recognised but refused below: the
+     * adapter exists, real sending waits for a persistent daily limiter (ADR
+     * 0032). No business module reads this.
      */
-    EMAIL_PROVIDER: z.enum(['mock']).default('mock'),
+    EMAIL_PROVIDER: z.enum(['mock', 'brevo']).default('mock'),
     EMAIL_FROM: z.string().email().default('no-reply@qa-flow-hub.local'),
 
     /**
@@ -254,6 +255,18 @@ export const envSchema = z
     HISTORY_WORKER_ENABLED: env.HISTORY_WORKER_ENABLED === 'true',
   }))
   .superRefine((env, ctx) => {
+    // Fail closed in every environment, not only production: an opt-in to real
+    // email must not be possible before the 300/day free tier is protected by
+    // a persistent counter (an in-memory one resets on every restart).
+    if (env.EMAIL_PROVIDER === 'brevo') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_PROVIDER'],
+        message:
+          'EMAIL_PROVIDER=brevo is not available yet: real delivery stays blocked until a persistent daily send limiter exists (ADR 0032). Use mock.',
+      });
+    }
+
     if (env.NODE_ENV !== 'production') {
       return;
     }

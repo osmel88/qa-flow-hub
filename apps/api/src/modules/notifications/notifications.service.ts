@@ -36,6 +36,7 @@ import {
 } from '../../events/domain-events';
 import { EmailAdapter } from '../../integrations/adapter.contracts';
 import { EMAIL_ADAPTER } from '../../integrations/adapter.tokens';
+import { BREVO_PERMANENT_FAILURES } from '../../integrations/email-brevo/brevo-email.adapter';
 import { MockEmailAdapter } from '../../integrations/email-mock/email-mock.adapter';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsRepository } from './notifications.repository';
@@ -75,8 +76,11 @@ export interface Plan<T extends NotificationType> {
   metadata: Record<string, string>;
 }
 
-/** Rejections a retry cannot fix: the address itself is undeliverable. */
-const PERMANENT_FAILURES = new Set(['mailbox_unavailable']);
+/**
+ * Rejections a retry cannot fix: the address itself is undeliverable, or the
+ * provider refused the message or our credentials.
+ */
+const PERMANENT_FAILURES = new Set(['mailbox_unavailable', ...BREVO_PERMANENT_FAILURES]);
 
 /** Template variables that are dates; JSON brings them back as strings. */
 
@@ -541,8 +545,11 @@ export class NotificationsService {
         return await this.notifications.markSent(row.id, this.email.provider, outcome.messageId);
       }
       return await this.fail(row, outcome.reason ?? 'rejected');
-    } catch (error: unknown) {
-      return this.fail(row, error instanceof Error ? error.message : 'provider_error');
+    } catch {
+      // Adapters return fixed reason codes; a throw is unexpected and its
+      // message may quote an address, a link or a provider answer, so only a
+      // fixed code reaches the ledger.
+      return this.fail(row, 'provider_error');
     }
   }
 

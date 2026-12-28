@@ -24,6 +24,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { TenantContextService } from '../../database/tenant-context.service';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../errors';
 import {
+  AccountCreatedEvent,
   DefectAssignedEvent,
   DefectStatusChangedEvent,
   InvitationIssuedEvent,
@@ -132,6 +133,11 @@ export class NotificationsService {
     );
   }
 
+  @OnEvent('user.account.created', { promisify: true })
+  onAccountCreated(event: AccountCreatedEvent): Promise<void> {
+    return this.tenant.runForOrganization(null, () => this.handleAccountCreated(event));
+  }
+
   @OnEvent('user.password.changed', { promisify: true })
   onPasswordChanged(event: PasswordChangedEvent): Promise<void> {
     return this.tenant.runForOrganization(null, () => this.handlePasswordChanged(event));
@@ -234,6 +240,24 @@ export class NotificationsService {
       dedupeKey: `password_reset:${event.tokenId}`,
       vars: { fullName: user.fullName, resetUrl: event.resetUrl, expiresAt: event.expiresAt },
       metadata: { entityType: 'user', entityId: user.id },
+    });
+  }
+
+  /** Personal and global: no organization, addressed only to the new account. */
+  private async handleAccountCreated(event: AccountCreatedEvent): Promise<void> {
+    const user = await this.notifications.findUser(event.userId);
+    if (user === null || !user.isActive) return;
+    await this.deliver({
+      type: 'account_created',
+      organizationId: null,
+      recipient: asRecipient(user),
+      dedupeKey: `account_created:${user.id}`,
+      vars: {
+        fullName: user.fullName,
+        locale: event.locale,
+        loginUrl: `${this.config.webBaseUrl}/login`,
+      },
+      metadata: { entityType: 'user', entityId: user.id, locale: event.locale },
     });
   }
 

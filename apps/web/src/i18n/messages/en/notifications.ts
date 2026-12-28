@@ -54,6 +54,7 @@ export const notifications = {
   'notifications.type.organization_invitation': 'Organization invitation',
   'notifications.type.password_changed': 'Password changed',
   'notifications.type.password_reset': 'Password reset',
+  'notifications.type.account_created': 'Account created',
   'notifications.type.test_run_assignment': 'Test run assignment',
   'notifications.type.defect_assignment': 'Defect assignment',
   'notifications.type.defect_status_changed': 'Defect status changed',

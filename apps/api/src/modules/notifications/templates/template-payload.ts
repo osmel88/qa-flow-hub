@@ -27,6 +27,7 @@ export const VAR_SHAPES: { readonly [T in NotificationType]: Shape<EmailTemplate
   },
   password_changed: { fullName: 'string', changedAt: 'date', loginUrl: 'string' },
   password_reset: { fullName: 'string', resetUrl: 'string', expiresAt: 'date' },
+  account_created: { fullName: 'string', locale: 'string', loginUrl: 'string' },
   test_run_assignment: {
     assigneeName: 'string',
     assignedByName: 'string',

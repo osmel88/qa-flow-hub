@@ -60,6 +60,14 @@ export class AuthService {
       passwordHash: await this.passwords.hash(input.password),
     });
 
+    // Announced once the account exists and before the invitation is tried:
+    // the account-created email is true whether or not joining succeeds, and
+    // it says nothing about organizations. `publish` never throws.
+    await this.events.publish('user.account.created', {
+      userId: user.id,
+      locale: input.locale ?? 'en',
+    });
+
     // Accepting the invitation happens after the account exists, and its
     // failure is *not* swallowed: a user who signed up through an invitation
     // link and silently ended up in no organization would see an empty product

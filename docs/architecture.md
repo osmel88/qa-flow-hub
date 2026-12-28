@@ -145,8 +145,14 @@ Business modules publish facts, never mail. `DomainEventsPublisher` (over
 `@nestjs/event-emitter`, in-process, `emitAsync`, listener errors logged and
 swallowed so a notification failure cannot fail the business write) carries
 typed events: `organization.invitation.issued`, `user.password.changed`,
-`test_run.cases.assigned`, `defect.assigned`, `defect.status.changed` and
-(S3-F5) `test_run.completed`.
+`test_run.cases.assigned`, `defect.assigned`, `defect.status.changed`,
+(S3-F5) `test_run.completed` and (V2) `user.account.created`. The last one
+carries only the user id and the sign-up language; it produces one personal,
+organization-less `account_created` email (Veritest brand, EN/ES, dedupe
+`account_created:<userId>`, onboarding category so preferences do not mute it).
+It confirms the account, not ownership of the address, and says nothing about
+organizations: it is published before an invitation is accepted, whose failure
+still fails the request as before.
 
 `NotificationsService` listens and runs each pipeline **inside the event's
 organization context** (`TenantContextService.runForOrganization`), not the

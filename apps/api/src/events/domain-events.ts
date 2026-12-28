@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { DefectStatus, OrganizationRole } from '@prisma/client';
+import type { AccountEmailLocale } from '@qa-flow-hub/shared';
 
 /**
  * Domain events: facts a business module announces after it has committed
@@ -24,6 +25,16 @@ export interface InvitationIssuedEvent {
   expiresAt: Date;
   /** 0 on first issue, then the resend count; each value produces its own mail. */
   resendCount: number;
+}
+
+/**
+ * An account was created and committed. Only the id and the sign-up language:
+ * the listener reads the address and the name itself, and nothing about an
+ * invitation or an organization travels here.
+ */
+export interface AccountCreatedEvent {
+  userId: string;
+  locale: AccountEmailLocale;
 }
 
 export interface PasswordChangedEvent {
@@ -112,6 +123,7 @@ export interface ProjectHistoryRefreshedEvent {
 
 export interface DomainEventMap {
   'organization.invitation.issued': InvitationIssuedEvent;
+  'user.account.created': AccountCreatedEvent;
   'user.password.changed': PasswordChangedEvent;
   'user.password_reset.requested': PasswordResetRequestedEvent;
   'test_run.cases.assigned': TestRunCasesAssignedEvent;

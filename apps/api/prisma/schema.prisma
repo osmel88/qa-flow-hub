@@ -272,6 +272,7 @@ enum NotificationType {
   organization_invitation
   password_changed
   password_reset
+  account_created
   test_run_assignment
   defect_assignment
   defect_status_changed

@@ -56,6 +56,7 @@ export const notifications: Partial<Record<keyof typeof source, string>> = {
   'notifications.type.organization_invitation': 'Invitación a la organización',
   'notifications.type.password_changed': 'Contraseña cambiada',
   'notifications.type.password_reset': 'Restablecer contraseña',
+  'notifications.type.account_created': 'Cuenta creada',
   'notifications.type.test_run_assignment': 'Asignación en ejecución',
   'notifications.type.defect_assignment': 'Asignación de defecto',
   'notifications.type.defect_status_changed': 'Cambio de estado de defecto',

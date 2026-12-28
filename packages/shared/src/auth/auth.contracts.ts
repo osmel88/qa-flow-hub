@@ -32,6 +32,10 @@ export const emailSchema = z
   .email('A valid email address is required')
   .max(254);
 
+/** Languages the account-created email is written in; anything else falls back to English. */
+export const ACCOUNT_EMAIL_LOCALES = ['en', 'es'] as const;
+export type AccountEmailLocale = (typeof ACCOUNT_EMAIL_LOCALES)[number];
+
 export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
@@ -43,6 +47,12 @@ export const registerSchema = z.object({
    * failed, and would ask them to paste a token they were never shown.
    */
   invitationToken: z.string().min(16).max(256).optional(),
+  /**
+   * The interface language at sign-up, used only for the account-created
+   * email. Optional, and an unknown value is dropped rather than refusing the
+   * account: the email then falls back to English.
+   */
+  locale: z.enum(ACCOUNT_EMAIL_LOCALES).optional().catch(undefined),
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 

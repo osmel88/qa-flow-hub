@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 import { authApi, mfaApi } from '../api/endpoints';
 import { ApiError, refreshSession, setSessionLostHandler } from '../api/http-client';
+import { currentLocale } from '../i18n/i18n';
 import {
   clearSession,
   getActiveOrganizationId,
@@ -208,7 +209,8 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         applySession(await mfaApi.verify(input));
       },
       register: async (input) => {
-        applySession(await authApi.register(input));
+        // The sign-up language picks the account-created email's language.
+        applySession(await authApi.register({ ...input, locale: currentLocale() }));
       },
       logout: async () => {
         // Best effort: the server may already have revoked the session, and

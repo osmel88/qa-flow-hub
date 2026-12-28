@@ -35,6 +35,13 @@ export interface PasswordResetVars {
   expiresAt: Date;
 }
 
+export interface AccountCreatedVars {
+  fullName: string;
+  /** `en` or `es`; anything else renders in English. */
+  locale: string;
+  loginUrl: string;
+}
+
 export interface PasswordChangedVars {
   fullName: string;
   changedAt: Date;
@@ -156,6 +163,7 @@ export interface EmailTemplateVars {
   organization_invitation: OrganizationInvitationVars;
   password_changed: PasswordChangedVars;
   password_reset: PasswordResetVars;
+  account_created: AccountCreatedVars;
   test_run_assignment: TestRunAssignmentVars;
   defect_assignment: DefectAssignmentVars;
   defect_status_changed: DefectStatusChangedVars;
@@ -177,6 +185,7 @@ export const TEMPLATE_KEYS: Record<NotificationType, string> = {
   organization_invitation: 'organization_invitation.v1',
   password_changed: 'password_changed.v1',
   password_reset: 'password_reset.v1',
+  account_created: 'account_created.v1',
   test_run_assignment: 'test_run_assignment.v1',
   defect_assignment: 'defect_assignment.v1',
   defect_status_changed: 'defect_status_changed.v1',
@@ -232,6 +241,9 @@ interface LayoutInput {
   paragraphs: string[];
   action?: { label: string; url: string };
   footer: string;
+  /** Sign-off line and fallback-link hint; default to the English `qa-flow-hub` ones. */
+  signature?: string;
+  copyLinkHint?: string;
 }
 
 /**
@@ -243,7 +255,7 @@ function layout(input: LayoutInput): { text: string; html: string } {
   if (input.action !== undefined) {
     textLines.push(`${input.action.label}: ${input.action.url}`, '');
   }
-  textLines.push(`— ${PRODUCT}`, '', input.footer);
+  textLines.push(`— ${input.signature ?? PRODUCT}`, '', input.footer);
 
   const htmlParagraphs = input.paragraphs
     .map((p) => `<p style="margin:0 0 12px 0;">${escapeHtml(p)}</p>`)
@@ -254,7 +266,7 @@ function layout(input: LayoutInput): { text: string; html: string } {
       : `<p style="margin:20px 0;">
         <a href="${escapeHtml(input.action.url)}" style="background:#1d4ed8;color:#ffffff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block;">${escapeHtml(input.action.label)}</a>
       </p>
-      <p style="margin:0 0 12px 0;color:#6b7280;font-size:12px;">If the button does not work, copy this link: ${escapeHtml(input.action.url)}</p>`;
+      <p style="margin:0 0 12px 0;color:#6b7280;font-size:12px;">${escapeHtml(input.copyLinkHint ?? 'If the button does not work, copy this link:')} ${escapeHtml(input.action.url)}</p>`;
 
   const html = `<!doctype html>
 <html>
@@ -273,6 +285,34 @@ function layout(input: LayoutInput): { text: string; html: string } {
 }
 
 const NO_REPLY = 'This message was sent automatically by qa-flow-hub; replies are not monitored.';
+
+/** The product name the account-created email carries (the Web's `BRANDING.name`). */
+const BRAND = 'Veritest';
+
+const ACCOUNT_CREATED_COPY = {
+  en: {
+    subject: `Your ${BRAND} account has been created`,
+    greeting: (name: string) => `Hello ${name},`,
+    paragraphs: [
+      `Your ${BRAND} account for this email address has been created. You can sign in at any time.`,
+      'If you did not create this account, you can ignore this message.',
+    ],
+    action: 'Sign in',
+    copyLinkHint: 'If the button does not work, copy this link:',
+    footer: `This message was sent automatically by ${BRAND}; replies are not monitored.`,
+  },
+  es: {
+    subject: `Tu cuenta de ${BRAND} ha sido creada`,
+    greeting: (name: string) => `Hola ${name}:`,
+    paragraphs: [
+      `Se ha creado tu cuenta de ${BRAND} con esta dirección de correo. Puedes iniciar sesión cuando quieras.`,
+      'Si no has creado esta cuenta, puedes ignorar este mensaje.',
+    ],
+    action: 'Iniciar sesión',
+    copyLinkHint: 'Si el botón no funciona, copia este enlace:',
+    footer: `Este mensaje lo envía ${BRAND} automáticamente; las respuestas no se leen.`,
+  },
+} as const;
 
 export const emailTemplates: {
   [T in NotificationType]: (vars: EmailTemplateVars[T]) => RenderedEmail;
@@ -307,6 +347,24 @@ export const emailTemplates: {
         ],
         action: { label: 'Sign in', url: vars.loginUrl },
         footer: NO_REPLY,
+      }),
+    };
+  },
+
+  // Confirms the account only: not an email-ownership check, and silent about
+  // organizations, since joining one through an invitation may have failed.
+  account_created: (vars) => {
+    const copy = vars.locale === 'es' ? ACCOUNT_CREATED_COPY.es : ACCOUNT_CREATED_COPY.en;
+    return {
+      subject: copy.subject,
+      ...layout({
+        title: copy.subject,
+        greeting: copy.greeting(vars.fullName),
+        paragraphs: [...copy.paragraphs],
+        action: { label: copy.action, url: vars.loginUrl },
+        footer: copy.footer,
+        signature: BRAND,
+        copyLinkHint: copy.copyLinkHint,
       }),
     };
   },

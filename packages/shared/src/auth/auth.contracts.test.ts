@@ -39,6 +39,17 @@ describe('passwordSchema', () => {
 });
 
 describe('registerSchema', () => {
+  it('keeps a supported sign-up language and drops anything else', () => {
+    const base = { email: 'ada@example.test', password: 'Str0ngPassword!', fullName: 'Ada' };
+    expect(registerSchema.parse({ ...base, locale: 'es' }).locale).toBe('es');
+    expect(registerSchema.parse({ ...base, locale: 'en' }).locale).toBe('en');
+    expect(registerSchema.parse(base).locale).toBeUndefined();
+    for (const locale of ['pt', 'ES', 42, null]) {
+      const parsed = registerSchema.safeParse({ ...base, locale });
+      expect(parsed.success && parsed.data.locale).toBeUndefined();
+    }
+  });
+
   it('drops unknown fields, which is the mass-assignment defence', () => {
     const parsed = registerSchema.parse({
       email: 'ada@example.test',

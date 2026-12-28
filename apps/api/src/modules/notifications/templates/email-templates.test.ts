@@ -29,6 +29,41 @@ describe('email templates', () => {
     expect(mail.html).toContain('Accept invitation');
   });
 
+  it.each([
+    ['en', 'Your Veritest account has been created', 'Hello Ada Lovelace,', 'Sign in'],
+    ['es', 'Tu cuenta de Veritest ha sido creada', 'Hola Ada Lovelace:', 'Iniciar sesión'],
+    ['pt', 'Your Veritest account has been created', 'Hello Ada Lovelace,', 'Sign in'],
+  ])(
+    'renders the account-created email in %s (unknown falls back to English)',
+    (locale, subject, greeting, action) => {
+      const mail = renderEmail('account_created', {
+        fullName: 'Ada Lovelace',
+        locale,
+        loginUrl: 'https://app.local/login',
+      });
+
+      expect(mail.subject).toBe(subject);
+      expect(mail.text).toContain(greeting);
+      expect(mail.text).toContain(`${action}: https://app.local/login`);
+      expect(mail.text).toContain('— Veritest');
+      expect(mail.html).toContain('href="https://app.local/login"');
+      for (const body of [mail.subject, mail.text, mail.html]) {
+        expect(body).not.toMatch(/qa-flow-hub|organi[sz]ation|organizaci[oó]n|invit/i);
+      }
+    },
+  );
+
+  it('escapes the name in the account-created HTML', () => {
+    const mail = renderEmail('account_created', {
+      fullName: '<script>x</script>',
+      locale: 'es',
+      loginUrl: 'https://app.local/login',
+    });
+    expect(mail.html).not.toContain('<script>');
+    expect(mail.html).toContain('&lt;script&gt;');
+    expect(mail.html).toContain('Si el botón no funciona, copia este enlace:');
+  });
+
   it('renders the security notice without depending on any organization', () => {
     const mail = renderEmail('password_changed', {
       fullName: 'Ada Lovelace',

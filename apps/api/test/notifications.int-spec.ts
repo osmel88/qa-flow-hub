@@ -464,7 +464,15 @@ describe('email notifications', () => {
       expect(await asOrganization(workspace.organizationId, (tx) => tx.notification.count())).toBe(
         1,
       );
-      expect(await asOrganization(null, (tx) => tx.notification.count())).toBe(1);
+      // Account level: the password notice plus the rival owner's account email.
+      expect(
+        await asOrganization(null, (tx) =>
+          tx.notification.groupBy({ by: ['type'], _count: true, orderBy: { type: 'asc' } }),
+        ),
+      ).toEqual([
+        { type: 'password_changed', _count: 1 },
+        { type: 'account_created', _count: 1 },
+      ]);
       expect(await ledger(workspace.owner, '?scope=organization')).toHaveLength(1);
     });
 

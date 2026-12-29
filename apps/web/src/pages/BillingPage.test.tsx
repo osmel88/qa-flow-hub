@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLAN_CATALOG } from '@qa-flow-hub/shared';
 import type { BillingOverviewView, OrganizationRoleName } from '@qa-flow-hub/shared';
+import { LOCALE_STORAGE_KEY } from '../i18n/locales';
 import { renderScreen } from '../test/render';
 
 const GB = 1024 ** 3;
@@ -175,6 +176,219 @@ describe('BillingPage', () => {
     expect(await screen.findByTestId('usage-projects')).toHaveTextContent('2 / 25');
     expect(client.getQueryData(['billing', 'org_a'])).toBeDefined();
     expect(client.getQueryData(['billing', 'org_b'])).toBeDefined();
+  });
+});
+
+describe('BillingPage invoice PDF', () => {
+  const invoice = (id: string, number: string, status: 'paid' | 'open') => ({
+    id,
+    number,
+    status,
+    plan: 'team',
+    amountDueCents: 4900,
+    amountPaidCents: status === 'paid' ? 4900 : 0,
+    currency: 'usd',
+    periodStart: null,
+    periodEnd: null,
+    hostedUrl: null,
+    issuedAt: '2026-12-01T10:00:00.000Z',
+  });
+  const list = (items: unknown[]) =>
+    new Response(
+      JSON.stringify({
+        data: items,
+        meta: { total: items.length, page: 1, pageSize: 10, totalPages: 1 },
+      }),
+    );
+  const pdfResponse = (
+    disposition = `attachment; filename="veritest-simulated-invoice-inv_1.pdf"; filename*=UTF-8''veritest-simulated-invoice-inv_1.pdf`,
+    type = 'application/pdf',
+  ) =>
+    new Response(new Blob(['%PDF-1.4 fake'], { type }), {
+      status: 200,
+      headers: { 'Content-Type': type, 'Content-Disposition': disposition },
+    });
+
+  function stubPdfApi(
+    pdf: (url: string) => Response | Promise<Response>,
+    view: BillingOverviewView = overview(),
+    items: unknown[] = [
+      invoice('inv_1', 'MOCK-000001', 'paid'),
+      invoice('inv_2', 'MOCK-000002', 'open'),
+    ],
+  ): ReturnType<typeof vi.fn> {
+    const fetch = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/pdf')) return pdf(url);
+      if (url.includes('/auth/refresh')) return new Response('{}', { status: 401 });
+      if (url.includes('/billing/invoices')) return list(items);
+      return new Response(JSON.stringify(view), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+
+  const pdfCalls = (fetch: ReturnType<typeof vi.fn>): string[] =>
+    fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/pdf'));
+
+  function stubDownload() {
+    const created: Blob[] = [];
+    const revoked: string[] = [];
+    const names: string[] = [];
+    URL.createObjectURL = (blob: Blob): string => {
+      created.push(blob);
+      return 'blob:local-1';
+    };
+    URL.revokeObjectURL = (url: string): void => {
+      revoked.push(url);
+    };
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    return { created, revoked, names };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    // jsdom has neither; saveBlob still revokes after the test, so leave harmless stand-ins.
+    URL.createObjectURL = (): string => 'blob:unused';
+    URL.revokeObjectURL = (): void => undefined;
+    localStorage.clear();
+  });
+
+  it('downloads the PDF of one invoice in English with the server file name, then frees the URL', async () => {
+    const fetch = stubPdfApi(() => pdfResponse());
+    const { created, revoked, names } = stubDownload();
+    renderAs('organization_owner');
+    const { BillingPage } = await import('./BillingPage');
+    renderScreen(<BillingPage />);
+
+    const button = await screen.findByRole('button', {
+      name: 'Download PDF of invoice MOCK-000001 (simulation, not a tax invoice)',
+    });
+    expect(screen.getAllByRole('button', { name: /Download PDF of invoice/ })).toHaveLength(2);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(names).toEqual(['veritest-simulated-invoice-inv_1.pdf']));
+    expect(pdfCalls(fetch)).toEqual(['/api/v1/billing/invoices/inv_1/pdf?locale=en']);
+    expect(created[0]?.type).toBe('application/pdf');
+    await waitFor(() => expect(revoked).toEqual(['blob:local-1']), { timeout: 2000 });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks in Spanish and falls back to a stable name when the header is unusable', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    const fetch = stubPdfApi(() => pdfResponse('attachment; filename="../../etc/passwd"'));
+    const { names } = stubDownload();
+    renderAs('organization_admin');
+    const { BillingPage } = await import('./BillingPage');
+    const { renderScreen: renderLocalized } = await import('../test/render');
+    renderLocalized(<BillingPage />);
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Descargar PDF de la factura MOCK-000002 (simulación, sin validez fiscal)',
+      }),
+    );
+    await waitFor(() => expect(names).toEqual(['veritest-simulated-invoice-inv_2.pdf']));
+    expect(pdfCalls(fetch)).toEqual(['/api/v1/billing/invoices/inv_2/pdf?locale=es']);
+    expect(screen.getByRole('columnheader', { name: 'Documento' })).toBeInTheDocument();
+  });
+
+  it('sends one request per click while a download is running, per invoice', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const fetch = stubPdfApi(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { names } = stubDownload();
+    renderAs('organization_owner');
+    const { BillingPage } = await import('./BillingPage');
+    renderScreen(<BillingPage />);
+
+    const button = await screen.findByRole('button', { name: /invoice MOCK-000001/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveTextContent('Downloading…');
+    fireEvent.click(button);
+    expect(screen.getByRole('button', { name: /invoice MOCK-000002/ })).toBeEnabled();
+    release(pdfResponse());
+
+    await waitFor(() => expect(names).toHaveLength(1));
+    expect(pdfCalls(fetch)).toHaveLength(1);
+    await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it.each([
+    [401, 'Your session has expired. Sign in again to download the PDF.'],
+    [403, 'Your role cannot download invoices.'],
+    [404, 'This invoice has no PDF available.'],
+    [500, 'The PDF could not be downloaded. Try again.'],
+  ])('explains a %i on that invoice only, without the server message', async (status, text) => {
+    stubPdfApi(
+      () =>
+        new Response(
+          JSON.stringify({ error: { code: 'X', message: 'secret detail inv_1 org_1' } }),
+          { status },
+        ),
+    );
+    const { names } = stubDownload();
+    renderAs('organization_owner');
+    const { BillingPage } = await import('./BillingPage');
+    renderScreen(<BillingPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /invoice MOCK-000001/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument();
+    expect(names).toEqual([]);
+  });
+
+  it('refuses a response that is not a PDF', async () => {
+    stubPdfApi(() => pdfResponse(undefined, 'text/html'));
+    const { created, names } = stubDownload();
+    renderAs('organization_owner');
+    const { BillingPage } = await import('./BillingPage');
+    renderScreen(<BillingPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /invoice MOCK-000001/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The PDF could not be downloaded. Try again.',
+    );
+    expect(names).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  it('shows no download for another provider or an empty history', async () => {
+    stubPdfApi(() => pdfResponse(), overview({ provider: 'stripe' }));
+    renderAs('organization_owner');
+    const { BillingPage } = await import('./BillingPage');
+    const { unmount } = renderScreen(<BillingPage />);
+    expect(await screen.findByText('MOCK-000001')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download PDF/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Document' })).not.toBeInTheDocument();
+    unmount();
+
+    stubPdfApi(() => pdfResponse(), overview(), []);
+    renderScreen(<BillingPage />);
+    expect(await screen.findByText('No invoices yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download PDF/ })).not.toBeInTheDocument();
+  });
+
+  it('builds safe file names', async () => {
+    const { safePdfFileName } = await import('./BillingPage');
+    expect(safePdfFileName('veritest-simulated-invoice-a1.pdf', 'a1')).toBe(
+      'veritest-simulated-invoice-a1.pdf',
+    );
+    expect(safePdfFileName('in voice<>.pdf', 'a1')).toBe('in_voice_.pdf');
+    expect(safePdfFileName('report.exe', 'a1')).toBe('veritest-simulated-invoice-a1.pdf');
+    expect(safePdfFileName(null, '../x/y')).toBe('veritest-simulated-invoice-x_y.pdf');
+    expect(safePdfFileName('.hidden.pdf', '')).toBe('hidden.pdf');
+    expect(safePdfFileName(null, '')).toBe('veritest-simulated-invoice-invoice.pdf');
   });
 });
 

@@ -633,6 +633,9 @@ export const attachmentsApi = {
 
 export const billingApi = {
   overview: () => apiFetch<BillingOverviewView>('/billing'),
+  /** The simulated invoice PDF, through the authenticated client (no link, no token in the URL). */
+  invoicePdf: (id: string, locale: 'en' | 'es') =>
+    apiFetchBlob(`/billing/invoices/${encodeURIComponent(id)}/pdf${query({ locale })}`),
   invoices: (page: number) =>
     apiFetch<Paginated<InvoiceView>>(`/billing/invoices${query({ page, pageSize: 10 })}`),
   checkout: (plan: PaidPlanName) =>

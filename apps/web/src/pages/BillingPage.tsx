@@ -1,6 +1,7 @@
 import { LIMITED_RESOURCES, PLAN_CATALOG } from '@qa-flow-hub/shared';
 import type {
   BillingOverviewView,
+  InvoiceView,
   LimitedResource,
   OrganizationPlanName,
   PlanDescriptor,
@@ -14,6 +15,7 @@ import { ApiError } from '../api/http-client';
 import { useAuth } from '../auth/auth-context';
 import { hasCapability } from '../auth/capabilities';
 import { PageHeader } from '../components/PageHeader';
+import { saveBlob } from '../components/download';
 import {
   APPROACHING_RATIO,
   RESOURCE_LABELS,
@@ -22,7 +24,7 @@ import {
   formatUsage,
 } from '../components/billing-format';
 import { humanize } from '../components/status';
-import { t } from '../i18n/i18n';
+import { currentLocale, t } from '../i18n/i18n';
 
 const planLabel = (plan: OrganizationPlanName): string => PLAN_CATALOG[plan].label;
 
@@ -167,6 +169,60 @@ function PlanCard({
   );
 }
 
+/** `[A-Za-z0-9._-]` only and a `.pdf` ending; otherwise the stable fallback. */
+export function safePdfFileName(fromServer: string | null, invoiceId: string): string {
+  const clean = (value: string): string =>
+    value
+      .replace(/[^A-Za-z0-9._-]+/g, '_')
+      .replace(/^[._]+/, '')
+      .slice(0, 120);
+  const name = fromServer === null ? '' : clean(fromServer);
+  return /^[A-Za-z0-9].*\.pdf$/i.test(name)
+    ? name
+    : `veritest-simulated-invoice-${clean(invoiceId) || 'invoice'}.pdf`;
+}
+
+function pdfErrorMessage(cause: unknown): string {
+  const status = cause instanceof ApiError ? cause.status : 0;
+  if (status === 401) return t('billing.pdfSessionExpired');
+  if (status === 403) return t('billing.pdfNotAllowed');
+  if (status === 404) return t('billing.pdfNotFound');
+  return t('billing.pdfFailed');
+}
+
+/** One per row: its own pending and error state, and no second request while one runs. */
+function InvoicePdfButton({ invoice }: { invoice: InvoiceView }): React.JSX.Element {
+  const download = useMutation({
+    mutationFn: async () => {
+      const { blob, fileName } = await billingApi.invoicePdf(invoice.id, currentLocale());
+      if (!blob.type.toLowerCase().startsWith('application/pdf')) {
+        throw new Error('not a pdf');
+      }
+      saveBlob(blob, safePdfFileName(fileName, invoice.id));
+    },
+  });
+  return (
+    <span className="export-button">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={download.isPending}
+        aria-label={t('billing.downloadPdfOf', { number: invoice.number })}
+        onClick={() => {
+          if (!download.isPending) download.mutate();
+        }}
+      >
+        {download.isPending ? t('billing.downloadingPdf') : t('billing.downloadPdf')}
+      </Button>
+      {download.error !== null && (
+        <span className="ui-field__error" role="alert">
+          {pdfErrorMessage(download.error)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function BillingPage(): React.JSX.Element {
   const { activeOrganization } = useAuth();
   const queryClient = useQueryClient();
@@ -249,6 +305,8 @@ export function BillingPage(): React.JSX.Element {
 
   const view = overview.data;
   const sub = view?.subscription ?? null;
+  // The PDF endpoint only serves invoices issued by the mock provider.
+  const simulatedInvoices = view?.provider === 'mock';
   const live =
     sub !== null &&
     (sub.status === 'active' || sub.status === 'past_due' || sub.status === 'trialing');
@@ -394,6 +452,7 @@ export function BillingPage(): React.JSX.Element {
                 <th scope="col">{t('billing.plan2')}</th>
                 <th scope="col">{t('billing.amount')}</th>
                 <th scope="col">{t('billing.status')}</th>
+                {simulatedInvoices && <th scope="col">{t('billing.document')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -408,6 +467,11 @@ export function BillingPage(): React.JSX.Element {
                       {humanize(invoice.status)}
                     </Badge>
                   </td>
+                  {simulatedInvoices && (
+                    <td>
+                      <InvoicePdfButton invoice={invoice} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

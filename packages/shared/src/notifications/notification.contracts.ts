@@ -18,6 +18,8 @@ export const NOTIFICATION_TYPES = [
   'coverage_gap_acceptance_expiring',
   'release_readiness_degraded',
   'test_case_review_stale',
+  // Simulated billing (V2): a mock invoice was paid. Template only, nothing sends it yet.
+  'simulated_invoice_paid',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -37,6 +39,7 @@ export const NOTIFICATION_CATEGORIES = [
   'status_changes',
   'test_case_reviews',
   'quality_alerts',
+  'billing',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -56,6 +59,7 @@ export const NOTIFICATION_CATEGORY_BY_TYPE: Record<NotificationType, Notificatio
   coverage_gap_acceptance_expiring: 'quality_alerts',
   release_readiness_degraded: 'quality_alerts',
   test_case_review_stale: 'test_case_reviews',
+  simulated_invoice_paid: 'billing',
 };
 
 export const OPTIONAL_NOTIFICATION_CATEGORIES = [

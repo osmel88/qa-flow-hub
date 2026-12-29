@@ -37,6 +37,7 @@ const CATEGORY_ICONS: Record<NotificationCategory, string> = {
   status_changes: '🔄',
   test_case_reviews: '📝',
   quality_alerts: '⚠️',
+  billing: '🧾',
 };
 
 const DECISIONS: Record<string, string> = {

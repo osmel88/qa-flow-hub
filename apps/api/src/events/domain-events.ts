@@ -51,6 +51,16 @@ export interface PasswordResetRequestedEvent {
   expiresAt: Date;
 }
 
+/**
+ * A mock invoice of the active organization reached `paid`. Ids only: the
+ * listener reads the invoice under the tenant scope. Declared for the
+ * simulated-invoice email; nothing publishes or consumes it yet.
+ */
+export interface SimulatedInvoicePaidEvent {
+  organizationId: string;
+  invoiceId: string;
+}
+
 export interface TestRunCasesAssignedEvent {
   organizationId: string;
   projectId: string;
@@ -133,6 +143,7 @@ export interface DomainEventMap {
   'test_case.review.requested': TestCaseReviewRequestedEvent;
   'test_case.review.closed': TestCaseReviewClosedEvent;
   'project.history.refreshed': ProjectHistoryRefreshedEvent;
+  'billing.invoice.simulated_paid': SimulatedInvoicePaidEvent;
 }
 
 export type DomainEventName = keyof DomainEventMap;

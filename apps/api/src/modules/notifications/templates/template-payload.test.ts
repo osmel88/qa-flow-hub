@@ -42,6 +42,26 @@ describe('stored template payloads', () => {
     expect(fromPayload('organization_invitation', JSON.parse(JSON.stringify(payload)))).toBeNull();
   });
 
+  it('round-trips a simulated invoice payload', () => {
+    const vars = {
+      recipientName: 'Ada',
+      organizationName: 'Acme',
+      locale: 'es',
+      invoiceReference: 'cmj0abc123invoice',
+      planName: 'Team',
+      periodStart: '',
+      periodEnd: '2026-12-31T00:00:00.000Z',
+      amountPaidMinor: 4900,
+      currency: 'EUR',
+      billingUrl: 'https://app.local/billing',
+    };
+    const stored = JSON.parse(JSON.stringify(toPayload('simulated_invoice_paid', vars)));
+    expect(fromPayload('simulated_invoice_paid', stored)).toEqual(vars);
+    expect(
+      fromPayload('simulated_invoice_paid', { ...stored, amountPaidMinor: '4900' }),
+    ).toBeNull();
+  });
+
   it('rejects a payload of another template', () => {
     expect(
       fromPayload('password_changed', toPayload('organization_invitation', invitation)),

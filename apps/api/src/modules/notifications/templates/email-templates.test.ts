@@ -53,6 +53,101 @@ describe('email templates', () => {
     },
   );
 
+  describe('simulated invoice paid', () => {
+    const paid = {
+      recipientName: 'Ada Lovelace',
+      organizationName: 'Acme',
+      locale: 'en',
+      invoiceReference: 'cmj0abc123invoice',
+      planName: 'Team',
+      periodStart: '2026-12-01T00:00:00.000Z',
+      periodEnd: '2026-12-31T00:00:00.000Z',
+      amountPaidMinor: 123456,
+      currency: 'usd',
+      billingUrl: 'https://app.local/billing',
+    };
+
+    it.each([
+      [
+        'en',
+        '[Simulation] Veritest invoice cmj0abc123invoice marked as paid',
+        'SIMULATION / NOT A TAX INVOICE',
+        [
+          'Hello Ada Lovelace,',
+          'no real payment was charged',
+          'Reference (non-fiscal): cmj0abc123invoice',
+          'Plan: Team',
+          'Period: 2026-12-01 – 2026-12-31',
+          'Amount (simulated): 1,234.56 USD',
+          'Open billing: https://app.local/billing',
+        ],
+      ],
+      [
+        'es',
+        '[Simulación] Factura cmj0abc123invoice de Veritest marcada como pagada',
+        'SIMULACIÓN / SIN VALIDEZ FISCAL',
+        [
+          'Hola Ada Lovelace:',
+          'no se ha realizado ningún cobro real',
+          'Referencia (no fiscal): cmj0abc123invoice',
+          'Periodo: 2026-12-01 – 2026-12-31',
+          'Importe (simulado): 1.234,56 USD',
+          'Abrir facturación: https://app.local/billing',
+        ],
+      ],
+      [
+        'pt',
+        '[Simulation] Veritest invoice cmj0abc123invoice marked as paid',
+        'SIMULATION / NOT A TAX INVOICE',
+        ['Hello Ada Lovelace,', 'Amount (simulated): 1,234.56 USD'],
+      ],
+    ])(
+      'renders %s with the notice first (unknown falls back to English)',
+      (locale, subject, notice, lines) => {
+        const mail = renderEmail('simulated_invoice_paid', { ...paid, locale });
+        expect(mail.subject).toBe(subject);
+        expect(mail.text.split('\n')[2]).toContain(notice);
+        expect(mail.html).toContain(notice);
+        for (const line of lines) expect(mail.text).toContain(line);
+        expect(mail.text).toContain('— Veritest');
+        for (const body of [mail.subject, mail.text, mail.html]) {
+          expect(body).not.toMatch(/qa-flow-hub|\bNIF\b|ATCUD|\bVAT\b|\bIVA\b|tax id/i);
+        }
+      },
+    );
+
+    it('prints amounts by currency decimals and a missing period plainly', () => {
+      const yen = renderEmail('simulated_invoice_paid', {
+        ...paid,
+        locale: 'es',
+        amountPaidMinor: 4900,
+        currency: 'JPY',
+        periodStart: '',
+        periodEnd: 'not-a-date',
+      });
+      expect(yen.text).toContain('Importe (simulado): 4.900 JPY');
+      expect(yen.text).toContain('Periodo: no indicado');
+      const half = renderEmail('simulated_invoice_paid', { ...paid, periodEnd: '' });
+      expect(half.text).toContain('Period: 2026-12-01 – …');
+    });
+
+    it('escapes every variable in the HTML body', () => {
+      const evil = '<img src=x onerror=alert(1)>';
+      const mail = renderEmail('simulated_invoice_paid', {
+        ...paid,
+        recipientName: evil,
+        organizationName: evil,
+        invoiceReference: evil,
+        planName: evil,
+        billingUrl: 'https://app.local/billing?a="><script>',
+      });
+      expect(mail.html).not.toMatch(/<img|<script/);
+      expect(mail.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(mail.html).toContain('href="https://app.local/billing?a=&quot;&gt;&lt;script&gt;"');
+      expect(mail.text).toContain(`Hello ${evil},`);
+    });
+  });
+
   it('escapes the name in the account-created HTML', () => {
     const mail = renderEmail('account_created', {
       fullName: '<script>x</script>',

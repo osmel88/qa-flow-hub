@@ -284,6 +284,7 @@ enum NotificationType {
   coverage_gap_acceptance_expiring
   release_readiness_degraded
   test_case_review_stale
+  simulated_invoice_paid
 }
 
 /// S2-F11. Mirrors the provider's subscription lifecycle (Stripe's names).

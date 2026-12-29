@@ -1,4 +1,5 @@
 import type { NotificationType } from '@qa-flow-hub/shared';
+import { formatMinorUnits } from '../../billing/invoice-pdf';
 
 /**
  * Typed email templates.
@@ -40,6 +41,24 @@ export interface AccountCreatedVars {
   /** `en` or `es`; anything else renders in English. */
   locale: string;
   loginUrl: string;
+}
+
+/** A paid mock invoice. Simulation only: no tax document, no real charge. */
+export interface SimulatedInvoicePaidVars {
+  recipientName: string;
+  organizationName: string;
+  /** `en` or `es`; anything else renders in English. */
+  locale: string;
+  /** `Invoice.id`: stable and non-fiscal (the mock number restarts with the process). */
+  invoiceReference: string;
+  planName: string;
+  /** ISO dates as persisted, or `''` when the invoice has no period. */
+  periodStart: string;
+  periodEnd: string;
+  /** Integer minor units, as persisted. */
+  amountPaidMinor: number;
+  currency: string;
+  billingUrl: string;
 }
 
 export interface PasswordChangedVars {
@@ -175,6 +194,7 @@ export interface EmailTemplateVars {
   coverage_gap_acceptance_expiring: GapAcceptanceExpiringVars;
   release_readiness_degraded: ReleaseReadinessDegradedVars;
   test_case_review_stale: TestCaseReviewStaleVars;
+  simulated_invoice_paid: SimulatedInvoicePaidVars;
 }
 
 /**
@@ -197,6 +217,7 @@ export const TEMPLATE_KEYS: Record<NotificationType, string> = {
   coverage_gap_acceptance_expiring: 'coverage_gap_acceptance_expiring.v1',
   release_readiness_degraded: 'release_readiness_degraded.v1',
   test_case_review_stale: 'test_case_review_stale.v1',
+  simulated_invoice_paid: 'simulated_invoice_paid.v1',
 };
 
 const PRODUCT = 'qa-flow-hub';
@@ -314,6 +335,50 @@ const ACCOUNT_CREATED_COPY = {
   },
 } as const;
 
+const SIMULATED_INVOICE_COPY = {
+  en: {
+    title: 'SIMULATION / NOT A TAX INVOICE',
+    subject: (reference: string) => `[Simulation] ${BRAND} invoice ${reference} marked as paid`,
+    greeting: (name: string) => `Hello ${name},`,
+    notice:
+      'SIMULATION / NOT A TAX INVOICE. This invoice comes from the simulated billing mode: no real payment was charged and it has no tax validity.',
+    summary: (organization: string) =>
+      `A simulated invoice of the organization "${organization}" has been marked as paid.`,
+    reference: 'Reference (non-fiscal)',
+    plan: 'Plan',
+    period: 'Period',
+    amount: 'Amount (simulated)',
+    noPeriod: 'not specified',
+    action: 'Open billing',
+    copyLinkHint: 'If the button does not work, copy this link:',
+    footer: `This message was sent automatically by ${BRAND}; replies are not monitored.`,
+  },
+  es: {
+    title: 'SIMULACIÓN / SIN VALIDEZ FISCAL',
+    subject: (reference: string) =>
+      `[Simulación] Factura ${reference} de ${BRAND} marcada como pagada`,
+    greeting: (name: string) => `Hola ${name}:`,
+    notice:
+      'SIMULACIÓN / SIN VALIDEZ FISCAL. Esta factura procede del modo de facturación simulada: no se ha realizado ningún cobro real y no tiene validez fiscal.',
+    summary: (organization: string) =>
+      `Una factura simulada de la organización «${organization}» se ha marcado como pagada.`,
+    reference: 'Referencia (no fiscal)',
+    plan: 'Plan',
+    period: 'Periodo',
+    amount: 'Importe (simulado)',
+    noPeriod: 'no indicado',
+    action: 'Abrir facturación',
+    copyLinkHint: 'Si el botón no funciona, copia este enlace:',
+    footer: `Este mensaje lo envía ${BRAND} automáticamente; las respuestas no se leen.`,
+  },
+} as const;
+
+/** `YYYY-MM-DD` of a persisted ISO date, or `''` when absent or not a date. */
+function isoDay(value: string): string {
+  const time = Date.parse(value);
+  return value === '' || Number.isNaN(time) ? '' : new Date(time).toISOString().slice(0, 10);
+}
+
 export const emailTemplates: {
   [T in NotificationType]: (vars: EmailTemplateVars[T]) => RenderedEmail;
 } = {
@@ -362,6 +427,35 @@ export const emailTemplates: {
         greeting: copy.greeting(vars.fullName),
         paragraphs: [...copy.paragraphs],
         action: { label: copy.action, url: vars.loginUrl },
+        footer: copy.footer,
+        signature: BRAND,
+        copyLinkHint: copy.copyLinkHint,
+      }),
+    };
+  },
+
+  // Simulated billing only: says so first, claims no charge, and prints no tax
+  // data (no tax ids, no VAT, no fiscal number), only what the invoice stores.
+  simulated_invoice_paid: (vars) => {
+    const locale = vars.locale === 'es' ? 'es' : 'en';
+    const copy = SIMULATED_INVOICE_COPY[locale];
+    const start = isoDay(vars.periodStart);
+    const end = isoDay(vars.periodEnd);
+    const period = start === '' && end === '' ? copy.noPeriod : `${start || '…'} – ${end || '…'}`;
+    return {
+      subject: copy.subject(vars.invoiceReference),
+      ...layout({
+        title: copy.title,
+        greeting: copy.greeting(vars.recipientName),
+        paragraphs: [
+          copy.notice,
+          copy.summary(vars.organizationName),
+          `${copy.reference}: ${vars.invoiceReference}`,
+          `${copy.plan}: ${vars.planName}`,
+          `${copy.period}: ${period}`,
+          `${copy.amount}: ${formatMinorUnits(vars.amountPaidMinor, vars.currency, locale)}`,
+        ],
+        action: { label: copy.action, url: vars.billingUrl },
         footer: copy.footer,
         signature: BRAND,
         copyLinkHint: copy.copyLinkHint,

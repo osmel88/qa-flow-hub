@@ -27,47 +27,58 @@ another — and, inside one organization, a `qa_lead` on the mobile project and 
 
 `✓` allowed · `own` only the rows they created or are assigned · `—` denied
 
-| Action                                     | owner | admin | proj. manager | qa_lead | tester | viewer |
-| ------------------------------------------ | :---: | :---: | :-----------: | :-----: | :----: | :----: |
-| **Organization**                           |       |       |               |         |        |        |
-| Rename                                     |   ✓   |   —   |       —       |    —    |   —    |   —    |
-| Read plan, usage and invoices (`/billing`) |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| Checkout, change plan, cancel, resume      |   ✓   |   —   |       —       |    —    |   —    |   —    |
-| Delete organization                        |   ✓   |   —   |       —       |    —    |   —    |   —    |
-| View members                               |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| Invite / revoke invitation                 |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| Change a member's role                     |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| Remove a member                            |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| **Projects**                               |       |       |               |         |        |        |
-| Create                                     |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| Edit, archive                              |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
-| View                                       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| Manage project members                     |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
-| **Requirements**                           |       |       |               |         |        |        |
-| Create, edit, delete                       |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| Approve (status change)                    |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
-| View, view history                         |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| **Suites, sections, cases, steps**         |       |       |               |         |        |        |
-| Create, edit, duplicate                    |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| Archive, delete                            |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| View                                       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| **Test runs**                              |       |       |               |         |        |        |
-| Create, close, delete                      |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| Assign cases to testers                    |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| Record a result                            |   ✓   |   ✓   |       ✓       |    ✓    |  own   |   —    |
-| View                                       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| **Defects**                                |       |       |               |         |        |        |
-| Create                                     |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   —    |
-| Edit any                                   |   ✓   |   ✓   |       ✓       |    ✓    |  own   |   —    |
-| Change status, assign                      |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| View                                       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| **Traceability**                           |       |       |               |         |        |        |
-| Create or remove links                     |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
-| View the matrix                            |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
-| **Audit log**                              |       |       |               |         |        |        |
-| Read                                       |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
-| **Integrations**                           |       |       |               |         |        |        |
-| Configure a connection                     |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Action                                                       | owner | admin | proj. manager | qa_lead | tester | viewer |
+| ------------------------------------------------------------ | :---: | :---: | :-----------: | :-----: | :----: | :----: |
+| **Organization**                                             |       |       |               |         |        |        |
+| Rename                                                       |   ✓   |   —   |       —       |    —    |   —    |   —    |
+| Read plan, usage and invoices (`/billing`)                   |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Download simulated invoice PDF (`/billing/invoices/:id/pdf`) |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Checkout, change plan, cancel, resume                        |   ✓   |   —   |       —       |    —    |   —    |   —    |
+| Delete organization                                          |   ✓   |   —   |       —       |    —    |   —    |   —    |
+| View members                                                 |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| Invite / revoke invitation                                   |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Change a member's role                                       |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Remove a member                                              |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| **Projects**                                                 |       |       |               |         |        |        |
+| Create                                                       |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| Edit, archive                                                |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
+| View                                                         |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| Manage project members                                       |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
+| **Requirements**                                             |       |       |               |         |        |        |
+| Create, edit, delete                                         |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| Approve (status change)                                      |   ✓   |   ✓   |       ✓       |    —    |   —    |   —    |
+| View, view history                                           |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| **Suites, sections, cases, steps**                           |       |       |               |         |        |        |
+| Create, edit, duplicate                                      |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| Archive, delete                                              |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| View                                                         |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| **Test runs**                                                |       |       |               |         |        |        |
+| Create, close, delete                                        |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| Assign cases to testers                                      |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| Record a result                                              |   ✓   |   ✓   |       ✓       |    ✓    |  own   |   —    |
+| View                                                         |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| **Defects**                                                  |       |       |               |         |        |        |
+| Create                                                       |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   —    |
+| Edit any                                                     |   ✓   |   ✓   |       ✓       |    ✓    |  own   |   —    |
+| Change status, assign                                        |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| View                                                         |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| **Traceability**                                             |       |       |               |         |        |        |
+| Create or remove links                                       |   ✓   |   ✓   |       ✓       |    ✓    |   —    |   —    |
+| View the matrix                                              |   ✓   |   ✓   |       ✓       |    ✓    |   ✓    |   ✓    |
+| **Audit log**                                                |       |       |               |         |        |        |
+| Read                                                         |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+| **Integrations**                                             |       |       |               |         |        |        |
+| Configure a connection                                       |   ✓   |   ✓   |       —       |    —    |   —    |   —    |
+
+Simulated invoice PDF (V2): `GET /billing/invoices/:id/pdf?locale=en|es` uses
+the same `readBilling` roles as the invoice list. It is generated on demand
+from the persisted row (no storage, no public URL, no token in the URL), only
+for invoices of the active organization issued by the mock provider; another
+organization's id, an unknown id or a non-mock invoice is 404 (tenant filter
+plus RLS). The PDF says «SIMULATION / NOT A TAX INVOICE» / «SIMULACIÓN / SIN
+VALIDEZ FISCAL», uses `Invoice.id` as its non-fiscal reference (the mock's
+`number` comes from an in-memory sequence that restarts) and prints no taxes,
+tax ids, fiscal series, QR codes or personal data.
 
 ## Where each rule is enforced
 

@@ -70,6 +70,16 @@ export class BillingRepository extends TenantAwareRepository {
   }
 
   /**
+   * One invoice of the active organization, and only if the mock provider
+   * issued it: anything else is "not found", never a document we vouch for.
+   */
+  findMockInvoice(id: string): Promise<Invoice | null> {
+    return this.prisma.invoice.findFirst({
+      where: { ...this.scope(), id, provider: BillingProviderKind.mock },
+    });
+  }
+
+  /**
    * The trial every new organization starts with. Called inside the
    * transaction that creates the organization, before any tenant is announced
    * for the request, so the tenant is set on the transaction itself.

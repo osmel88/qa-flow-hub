@@ -10,6 +10,7 @@ import {
 import {
   BillingOverviewView,
   CheckoutSessionView,
+  InvoicePdfLocale,
   InvoiceView,
   LIMITED_RESOURCES,
   ListInvoicesQuery,
@@ -29,6 +30,7 @@ import { AuditService } from '../audit/audit.service';
 import { BILLING_PROVIDER, BillingProvider } from './billing-provider';
 import { BillingRepository } from './billing.repository';
 import { BillingWebhooksService } from './billing-webhooks.service';
+import { RenderedInvoicePdf, renderInvoicePdf } from './invoice-pdf';
 import { MockBillingProvider } from './mock/mock-billing.provider';
 import { UsageLimitsService } from './usage-limits.service';
 
@@ -92,6 +94,15 @@ export class BillingService {
       plans: Object.values(PLAN_CATALOG),
       provider: this.provider.name,
     };
+  }
+
+  /** Built on demand from the persisted row; nothing is stored or sent anywhere. */
+  async invoicePdf(id: string, locale: InvoicePdfLocale): Promise<RenderedInvoicePdf> {
+    const invoice = await this.billing.findMockInvoice(id);
+    if (invoice === null) {
+      throw new NotFoundError('Invoice');
+    }
+    return renderInvoicePdf(invoice, locale);
   }
 
   async listInvoices(query: ListInvoicesQuery): Promise<Paginated<InvoiceView>> {

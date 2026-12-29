@@ -633,6 +633,95 @@ describe('billing and subscriptions', () => {
     });
   });
 
+  describe('simulated invoice PDF', () => {
+    const latestInvoice = async (workspace: TestWorkspace = acme) =>
+      (
+        await request(
+          'GET',
+          '/api/v1/billing/invoices',
+          as(workspace.owner, undefined, workspace.organizationId),
+        )
+      ).json().data[0] as { id: string; number: string; status: string };
+
+    const pdf = (account: TestAccount, id: string, query = '', organizationId?: string) =>
+      request(
+        'GET',
+        `/api/v1/billing/invoices/${id}/pdf${query}`,
+        as(account, undefined, organizationId),
+      );
+
+    it('downloads a paid mock invoice in English, generated on demand', async () => {
+      await subscribe('team');
+      const invoice = await latestInvoice();
+      expect(invoice.status).toBe('paid');
+      const before = await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
+
+      const response = await pdf(acme.owner, invoice.id);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('application/pdf');
+      expect(response.headers['content-disposition']).toBe(
+        `attachment; filename="veritest-simulated-invoice-${invoice.id}.pdf"; filename*=UTF-8''veritest-simulated-invoice-${invoice.id}.pdf`,
+      );
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      const body = response.rawPayload.toString('latin1');
+      expect(body.startsWith('%PDF-1.4')).toBe(true);
+      expect(body.trimEnd().endsWith('%%EOF')).toBe(true);
+      expect(body).toContain('SIMULATION / NOT A TAX INVOICE');
+      expect(body).toContain('Paid \\(simulated\\)');
+      expect(body).toContain(invoice.id);
+      expect(body).not.toContain(invoice.number);
+      expect(body).not.toContain(acme.owner.email);
+
+      // Nothing stored or changed by generating it.
+      expect(await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).toEqual(before);
+      expect(await owner.invoice.count()).toBe(1);
+    });
+
+    it('writes an open invoice in Spanish without claiming a payment', async () => {
+      await subscribe('team', 'failed');
+      const invoice = await latestInvoice();
+      expect(invoice.status).toBe('open');
+
+      const response = await pdf(acme.owner, invoice.id, '?locale=es');
+      expect(response.statusCode).toBe(200);
+      const body = response.rawPayload.toString('latin1');
+      expect(body).toContain('SIMULACIÓN / SIN VALIDEZ FISCAL');
+      expect(body).toContain('Abierta \\(pendiente, simulada\\)');
+      expect(body).not.toContain('Pagada');
+    });
+
+    it('lets owners and admins download it, refuses other roles and validates the locale', async () => {
+      await subscribe('team');
+      const invoice = await latestInvoice();
+      const admin = await acme.addMember('organization_admin', 'admin');
+      const lead = await acme.addMember('qa_lead', 'lead');
+      const viewer = await acme.addMember('viewer', 'viewer');
+
+      expect((await pdf(admin, invoice.id)).statusCode).toBe(200);
+      for (const account of [lead, viewer]) {
+        expect((await pdf(account, invoice.id)).statusCode).toBe(403);
+      }
+      expect((await request('GET', `/api/v1/billing/invoices/${invoice.id}/pdf`)).statusCode).toBe(
+        401,
+      );
+      expect((await pdf(acme.owner, invoice.id, '?locale=pt')).statusCode).toBe(400);
+      expect((await pdf(acme.owner, invoice.id, '?token=x&locale=en')).statusCode).toBe(200);
+    });
+
+    it('answers 404 for another organization’s invoice or an unknown id', async () => {
+      const globex = await createWorkspace(app, { emailPrefix: 'globex-owner', slug: 'globex' });
+      await subscribe('team');
+      const invoice = await latestInvoice();
+
+      const foreign = await pdf(globex.owner, invoice.id, '', globex.organizationId);
+      expect(foreign.statusCode).toBe(404);
+      expect(foreign.rawPayload.toString('latin1')).not.toContain('%PDF');
+      expect((await pdf(acme.owner, 'cmdoesnotexist000000000')).statusCode).toBe(404);
+      const nonMember = await pdf(globex.owner, invoice.id, '', acme.organizationId);
+      expect([403, 404]).toContain(nonMember.statusCode);
+    });
+  });
+
   describe('plan limits', () => {
     it('refuses the project beyond the Free limit with 402 and keeps the existing ones', async () => {
       await expireTrial();

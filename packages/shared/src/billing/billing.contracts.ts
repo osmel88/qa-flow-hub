@@ -176,6 +176,15 @@ export type ChangePlanInput = z.infer<typeof changePlanSchema>;
 export const listInvoicesQuerySchema = paginationQuerySchema;
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
 
+/** Languages of the simulated invoice PDF; English when omitted. */
+export const INVOICE_PDF_LOCALES = ['en', 'es'] as const;
+export type InvoicePdfLocale = (typeof INVOICE_PDF_LOCALES)[number];
+
+export const invoicePdfQuerySchema = z.object({
+  locale: z.enum(INVOICE_PDF_LOCALES).default('en'),
+});
+export type InvoicePdfQuery = z.infer<typeof invoicePdfQuerySchema>;
+
 /** What the mock checkout page sends back: the simulated card outcome. */
 export const completeMockCheckoutSchema = z.object({
   outcome: z.enum(['succeeded', 'failed']),

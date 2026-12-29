@@ -1,19 +1,23 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import {
   ChangePlanInput,
   CheckoutInput,
   CompleteMockCheckoutInput,
+  InvoicePdfQuery,
   ListInvoicesQuery,
   changePlanSchema,
+  invoicePdfQuerySchema,
   checkoutSchema,
   completeMockCheckoutSchema,
   listInvoicesQuerySchema,
   ORGANIZATION_CAPABILITY_ROLES,
 } from '@qa-flow-hub/shared';
+import type { FastifyReply } from 'fastify';
 import { zodBody, zodQuery } from '../../common/pipes/zod-validation.pipe';
 import { CurrentUser, CurrentUserContext } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { attachmentDisposition } from '../exports/csv-writer';
 import { BillingService } from './billing.service';
 
 /**
@@ -40,6 +44,24 @@ export class BillingController {
   @ApiOperation({ summary: 'Invoices, newest first' })
   invoices(@Query(zodQuery(listInvoicesQuerySchema)) query: ListInvoicesQuery) {
     return this.billing.listInvoices(query);
+  }
+
+  @Get('invoices/:id/pdf')
+  @Roles(...ORGANIZATION_CAPABILITY_ROLES.readBilling)
+  @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'A simulated (mock) invoice as PDF, generated on demand' })
+  async invoicePdf(
+    @Param('id') id: string,
+    @Query(zodQuery(invoicePdfQuerySchema)) query: InvoicePdfQuery,
+    @Res() reply: FastifyReply,
+  ): Promise<void> {
+    const pdf = await this.billing.invoicePdf(id, query.locale);
+    reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', attachmentDisposition(pdf.fileName))
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Cache-Control', 'private, no-store');
+    await reply.send(pdf.body);
   }
 
   @Post('checkout')
